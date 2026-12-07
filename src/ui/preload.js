@@ -1,0 +1,40 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
+const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen']);
+
+contextBridge.exposeInMainWorld('lumen', {
+  platform: process.platform,
+  getState: () => inv('store:get'),
+  set: (key, value) => inv('store:set', key, value),
+  history: {
+    get: () => inv('history:get'),
+    add: (e) => inv('history:add', e),
+    remove: (time) => inv('history:remove', time),
+    clear: () => inv('history:clear')
+  },
+  fetchText: (url) => inv('net:text', url),
+  suggest: (q, engine) => inv('suggest', q, engine),
+  ext: {
+    list: () => inv('ext:list'),
+    install: (input) => inv('ext:install', input),
+    unpacked: () => inv('ext:unpacked'),
+    toggle: (key, on) => inv('ext:toggle', key, on),
+    remove: (key) => inv('ext:remove', key),
+    popup: (key, rect) => inv('ext:popup', key, rect)
+  },
+  win: {
+    isFullscreen: () => inv('win:isFullscreen'),
+    toggleFullscreen: () => inv('win:toggleFullscreen'),
+    setOverlay: (o) => inv('win:overlay', o)
+  },
+  openExternal: (url) => inv('shell:openExternal', url),
+  showItem: (p) => inv('shell:showItem', p),
+  clearData: (what) => inv('data:clear', what),
+  info: () => inv('app:info'),
+  on: (ch, fn) => {
+    if (!EVENTS.has(ch)) return;
+    ipcRenderer.on(ch, (_e, d) => fn(d));
+  }
+});

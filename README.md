@@ -1,0 +1,63 @@
+# Lumen Browser
+
+> 🇬🇧 **English:** Lumen is available in German and English. Switch via the ⋮ menu → *English*, or Settings → *Sprache / Language*. Build on Windows with `build.bat` (needs Node.js LTS).
+
+Dein eigener Desktop-Browser im Lumen-Design mit Startseite, Tabs, Lesezeichen, Chrome-Erweiterungen, eigenen News und dem **Lumen Player für YouTube**.
+
+## Schnellstart (Windows)
+
+1. **Node.js LTS** installieren: <https://nodejs.org>
+2. Ordner entpacken und **`build.bat`** doppelklicken.
+   - `npm install` installiert alles,
+   - `npm audit fix --force` behebt gemeldete Sicherheitslücken,
+   - danach entsteht die App im Ordner `dist`:
+     - `LumenBrowser-Setup-1.0.0.exe`: Installer mit Desktop-Verknüpfung
+     - `LumenBrowser-Portable-1.0.0.exe`: läuft ohne Installation
+3. Nur ausprobieren, ohne zu bauen: **`start.bat`**.
+
+> `npm audit fix --force` darf Pakete auf neue Hauptversionen heben. Scheitert der Build danach, stellt `build.bat` die vorherigen Versionen automatisch wieder her und baut erneut.
+
+## Was drin ist
+
+| Bereich | Funktionen |
+|---|---|
+| **Suche** | Google, Bing, DuckDuckGo, Brave, Ecosia, Startpage, Qwant, YouTube, Wikipedia oder eine eigene Such-URL. Wechsel per Klick auf der Startseite oder im Adressfeld. Suchvorschläge. Kürzel wie `yt lofi` oder `w Zürich`. |
+| **Tabs** | Ziehen zum Sortieren, Mittelklick schliesst, Rechtsklick-Menü, Stummschalten, geschlossene Tabs wiederherstellen, Sitzung beim Start wiederherstellen |
+| **Lesezeichen** | Stern im Adressfeld / Strg+D, Lesezeichenleiste, Schnellzugriff auf der Startseite, Verwaltung, Import/Export (HTML aus Chrome, Edge oder Firefox) |
+| **News** | RSS/Atom-Quellen frei wählbar, Kategorien, Karten- oder Listenansicht, Vorschläge zum Hinzufügen (SRF, NZZ, 20 Minuten, tagesschau, heise …) |
+| **Erweiterungen** | Direkt aus dem Chrome Web Store („Zu Lumen hinzufügen“ in der Adresszeile), entpackte Erweiterungen, Popups, Optionen, ein-/ausschalten |
+| **Lumen Player** | YouTube-Videos, Shorts und Playlists auf der Lumen-Bühne: Playlist, Verlauf, Weiterschauen, A-B-Schleife, Tempo, Untertitel, Bildregler, Kinomodus, Ambiente-Licht, Vollbild |
+| **Sprache** | Deutsch und Englisch, umschaltbar im Menü ⋮ oder unter Einstellungen → *Sprache / Language* (gilt auch für den Lumen Player und die Rechtsklick-Menüs) |
+| **Design** | Dunkel/Hell/System, 7 Akzentfarben + eigene Farbe, Startseiten-Hintergründe (Lumen-Glow, Aurora, Schlicht, eigenes Bild) |
+| **Vollbild** | F11 für den Browser (Leiste erscheint, wenn die Maus an den oberen Rand geht), Videos im Vollbild aus jeder Seite und im Lumen Player |
+| **Sonstiges** | Verlauf, Downloads, Suchen auf der Seite, Zoom, Entwicklertools, Rechtschreibprüfung, Berechtigungsabfragen, „Im Standardbrowser öffnen“ |
+
+## YouTube im Lumen Player öffnen
+
+- Auf einer YouTube-Seite oben im Adressfeld auf **„In Lumen abspielen“** klicken.
+- Rechtsklick auf einen YouTube-Link → **„Im Lumen Player abspielen“** oder **„Zur Lumen-Warteschlange hinzufügen“**.
+- Im Player oben einen Link, eine Playlist oder eine Video-ID einfügen.
+- Einstellungen → *YouTube & Lumen Player* → YouTube-Links automatisch im Lumen Player öffnen.
+
+Dein Desktop-Lumen-Player bleibt unverändert. Diese YouTube-Version liegt nur hier unter `src/player/`.
+
+## Grenzen, die du kennen solltest
+
+- **Erweiterungen:** Electron unterstützt nur einen Teil der Chrome-Erweiterungs-Schnittstellen. Werbeblocker, Inhalts-Skripte, Übersetzer und Dark-Mode-Erweiterungen laufen meist. Erweiterungen, die stark auf Tab-, Lesezeichen- oder Google-Konto-Funktionen bauen, laufen teilweise nicht.
+- **Google-Anmeldung:** Google blockiert Anmeldungen in eingebetteten Browsern manchmal („Browser nicht sicher“). Lumen tritt wie Chrome auf, das hilft meistens, aber nicht immer.
+- **Lumen Player:** YouTube läuft über den offiziellen Einbettungs-Player. Manche Videos erlauben das Einbetten nicht. Dann bietet Lumen „Auf YouTube öffnen“ an. Werbung kann vorkommen; mit dem Hand-Knopf (D) klickst du direkt in den YouTube-Player, z. B. auf „Überspringen“.
+- **Equalizer & Visualisierung** gibt es nur im Desktop-Lumen-Player, weil YouTube den Ton nicht zur Bearbeitung freigibt.
+
+## Projektstruktur
+
+```
+build.bat / start.bat     Bauen bzw. direkt starten
+src/main/                 Electron-Hauptprozess (Fenster, Erweiterungen, Speicher, Tastenkürzel)
+src/ui/                   Browser-Oberfläche (Tabs, Startseite, News, Einstellungen)
+src/player/               Lumen Player – YouTube-Webversion
+src/shared/yt.js          YouTube-Link-Erkennung
+src/shared/i18n.js        Sprachumschaltung Deutsch / English
+build/                    App-Icon
+```
+
+Daten (Lesezeichen, Verlauf, Einstellungen, Erweiterungen) liegen in `%APPDATA%\Lumen Browser`.

@@ -1,0 +1,52 @@
+{
+  "name": "lumen-browser",
+  "productName": "Lumen Browser",
+  "version": "1.0.0",
+  "description": "Lumen – eigener Browser mit Startseite, Tabs, Lesezeichen, Chrome-Erweiterungen, News und dem Lumen YouTube-Player",
+  "main": "src/main/main.js",
+  "author": "Lumen",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "dist:dir": "electron-builder --win --dir"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "ch.lumen.browser",
+    "productName": "Lumen Browser",
+    "copyright": "Lumen",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lumen Browser",
+      "artifactName": "LumenBrowser-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "LumenBrowser-Portable-${version}.exe"
+    }
+  }
+}

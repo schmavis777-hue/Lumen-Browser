@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const store = require('./store');
 const ext = require('./extensions');
+const passwords = require('./passwords');
 const YT = require('../shared/yt');
 
 const PARTITION = 'persist:lumen';
@@ -388,6 +389,7 @@ function createWindow() {
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', handleInput);
+  if (browseSes && wc.session === browseSes) passwords.watch(wc);
   if (wc.getType() !== 'webview') return;
 
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
@@ -503,6 +505,7 @@ app.whenReady().then(async () => {
   setupGoogleLogin(browseSes);
   setupPlayerProtocol(playerSes);
   registerIpc();
+  passwords.init({ getWin: () => win, browseSes, send });
   await ext.init([browseSes, playerSes], app.getPath('userData')).catch((e) => console.error('[ext]', e));
   createWindow();
   const url = process.argv.find((a) => /^https?:\/\//i.test(a));

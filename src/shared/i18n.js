@@ -172,7 +172,24 @@
     'Die Video-ID ist ungültig.': 'The video ID is invalid.', 'Der Player konnte dieses Video nicht wiedergeben.': 'The player couldn’t play this video.',
     'Dieses Video wurde entfernt oder ist privat.': 'This video was removed or is private.',
     'Der Uploader erlaubt das Abspielen ausserhalb von YouTube nicht. Du kannst es direkt auf YouTube ansehen.': 'The uploader doesn’t allow playback outside YouTube. You can watch it directly on YouTube.',
-    'Fill (21:9)': 'Fill (21:9)', 'läuft': 'playing'
+    'Fill (21:9)': 'Fill (21:9)', 'läuft': 'playing',
+
+    // ---------- Passwörter ----------
+    'Passwörter': 'Passwords', 'Passwort': 'Password', 'Benutzername': 'Username', 'Nie': 'Never', 'Nicht jetzt': 'Not now',
+    'Passwort speichern?': 'Save password?', 'Passwort aktualisieren?': 'Update password?', 'Übernehmen': 'Update', 'Verwalten': 'Manage',
+    'Passwort gespeichert': 'Password saved', 'Passwort aktualisiert': 'Password updated',
+    'Lumen speichert für diese Website keine Passwörter mehr': 'Lumen won’t offer to save passwords for this site',
+    'Das Angebot ist abgelaufen – melde dich erneut an': 'This offer expired – sign in again',
+    'Passwörter verwalten': 'Manage passwords', 'Passwörter durchsuchen': 'Search passwords', 'Nie gespeichert': 'Never saved',
+    'Keine Websites.': 'No sites.', 'Noch keine gespeicherten Passwörter': 'No saved passwords yet',
+    'Wenn du dich irgendwo anmeldest, fragt Lumen, ob es das Passwort speichern soll.': 'When you sign in somewhere, Lumen asks whether to save the password.',
+    'Passwort kopieren': 'Copy password', 'Passwort kopiert': 'Password copied', 'Website öffnen': 'Open website',
+    'Passwort löschen?': 'Delete password?', 'Passwort gelöscht': 'Password deleted',
+    'Passwort konnte nicht entschlüsselt werden': 'Password couldn’t be decrypted',
+    'Passwörter werden mit der Verschlüsselung deines Systems gespeichert und verlassen deinen Computer nie.': 'Passwords are stored with your system’s encryption and never leave your computer.',
+    'Verschlüsselung nicht verfügbar – Passwörter können nicht gespeichert werden.': 'Encryption isn’t available – passwords can’t be saved.',
+    'Speichern von Passwörtern anbieten': 'Offer to save passwords', 'Fragt nach jeder Anmeldung: Speichern, Nie oder Nicht jetzt': 'Asks after each sign-in: Save, Never or Not now',
+    'Anmeldedaten automatisch vorschlagen': 'Suggest saved sign-ins', 'Beim Klick in ein Anmeldefeld zeigt Lumen deine gespeicherten Konten': 'When you click a sign-in field, Lumen shows your saved accounts'
   };
 
   const tr1 = (x) => { const r = trCore(x); return r == null ? x : r; };

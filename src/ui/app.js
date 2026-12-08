@@ -36,7 +36,7 @@
   const DEFAULTS = {
     engine: 'google', customEngine: { name: '', url: '' }, suggestions: true,
     lang: 'de', accent: '#ff4d2e', theme: 'dark', showBookmarksBar: true,
-    restoreSession: true, autoLumen: false,
+    restoreSession: true, autoLumen: false, offerPasswords: true, autofillPasswords: true,
     background: 'lumen', bgImage: '', showClock: true, showTiles: true, showNews: true,
     newsLayout: 'cards', newsPerFeed: 8, newsCat: 'Alle', feeds: null
   };
@@ -134,7 +134,7 @@
       id: ++tabSeq, type, url: type === 'player' ? PLAYER_URL : (o.url || ''),
       title: o.title || (type === 'player' ? 'Lumen Player' : type === 'newtab' ? 'Neuer Tab' : hostOf(o.url) || 'Lädt …'),
       favicon: null, loading: false, audible: false, muted: false,
-      wv: null, ready: false, zoom: 1, error: null, pending: null, runQueue: []
+      wv: null, ready: false, zoom: 1, error: null, pending: null, runQueue: [], pwOffer: null
     };
     let idx = tabs.length;
     if (typeof o.index === 'number') idx = Math.max(0, Math.min(o.index, tabs.length));
@@ -336,6 +336,7 @@
     updateToolbar();
     renderError();
     closeFind();
+    hidePwBubble();
     setStatus('');
     if (nt) {
       renderNewtab();
@@ -472,6 +473,8 @@
 
   function loadInTab(t, url) {
     t.error = null;
+    t.pwOffer = null;
+    if (t.id === activeId) hidePwBubble();
     if (t.type !== 'web') {
       unmountView(t);
       t.type = 'web';
@@ -548,6 +551,8 @@
     star.classList.toggle('on', !!bm);
     star.title = bm ? 'Lesezeichen bearbeiten (Strg+D)' : 'Lesezeichen setzen (Strg+D)';
     $('#lumenBtn').hidden = !(t.type === 'web' && YTP.parse(t.url));
+    $('#pwBtn').hidden = !t.pwOffer;
+    $('#pwBtn').title = t.pwOffer && t.pwOffer.update ? 'Passwort aktualisieren?' : 'Passwort speichern?';
     $('#cwsBtn').hidden = !(t.type === 'web' && cwsId(t.url));
     const zb = $('#zoomBadge');
     zb.hidden = !t.wv || Math.abs(t.zoom - 1) < 0.01;
@@ -1012,6 +1017,113 @@
   };
   $('#playerBtn').onclick = () => openInLumen(null);
 
+  // ---------- Passwörter ----------
+  function tabForWc(wcId) {
+    return tabs.find((x) => { try { return x.wv && x.ready && x.wv.getWebContentsId() === wcId; } catch (_) { return false; } });
+  }
+  function showPwBubble() {
+    const t = activeTab();
+    const o = t && t.pwOffer;
+    if (!o) return;
+    const b = $('#pwBubble');
+    $('#pwTitle').textContent = o.update ? 'Passwort aktualisieren?' : 'Passwort speichern?';
+    $('#pwSite').textContent = hostOf(o.origin) || o.origin;
+    $('#pwUser').value = o.username || '';
+    $('#pwPass').value = '•'.repeat(Math.max(8, o.length || 8));
+    $('#pwNever').hidden = !!o.update;
+    $('#pwSave').textContent = o.update ? 'Übernehmen' : 'Speichern';
+    b.hidden = false;
+    const r = $('#pwBtn').getBoundingClientRect();
+    const w = b.offsetWidth;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, r.right + 16 - w));
+    b.style.left = left + 'px';
+    b.style.top = (r.bottom + 12) + 'px';
+    b.style.setProperty('--arrow', Math.max(12, left + w - (r.left + r.width / 2) - 6) + 'px');
+    setTimeout(() => { const u = $('#pwUser'); if (!u.value) u.focus(); else $('#pwSave').focus(); }, 30);
+  }
+  function hidePwBubble() { $('#pwBubble').hidden = true; }
+  async function decidePw(action) {
+    const t = activeTab();
+    const o = t && t.pwOffer;
+    if (!o) { hidePwBubble(); return; }
+    hidePwBubble();
+    if (action === 'later') { updateToolbar(); return; }
+    t.pwOffer = null;
+    updateToolbar();
+    const ok = await L.pw.decide({ id: o.id, action, username: $('#pwUser').value }).catch(() => false);
+    if (!ok) { toast('Das Angebot ist abgelaufen – melde dich erneut an'); return; }
+    if (action === 'save') toast(o.update ? 'Passwort aktualisiert' : 'Passwort gespeichert', { label: 'Verwalten', fn: () => openPanel('passwords') });
+    if (action === 'never') toast('Lumen speichert für diese Website keine Passwörter mehr');
+    if (panelName === 'passwords') renderPanel();
+  }
+  L.on('pw:offer', (o) => {
+    const t = tabForWc(o.wcId) || activeTab();
+    if (!t) return;
+    t.pwOffer = o;
+    if (t.id === activeId) { updateToolbar(); showPwBubble(); }
+  });
+  $('#pwBtn').onclick = () => ($('#pwBubble').hidden ? showPwBubble() : hidePwBubble());
+  $('#pwSave').onclick = () => decidePw('save');
+  $('#pwNever').onclick = () => decidePw('never');
+  $('#pwLater').onclick = () => decidePw('later');
+  $('#pwX').onclick = () => decidePw('later');
+  $('#pwUser').addEventListener('keydown', (e) => { if (e.key === 'Enter') decidePw('save'); if (e.key === 'Escape') decidePw('later'); });
+
+  async function renderPasswordsPanel(body) {
+    const prevQ = ($('#pwQ', body) || {}).value || '';
+    const d = (await L.pw.list().catch(() => null)) || { available: true, items: [], never: [] };
+    body.innerHTML = `<div class="pw-note">${icon(d.available ? 'lock' : 'warn')}<span>${d.available ? 'Passwörter werden mit der Verschlüsselung deines Systems gespeichert und verlassen deinen Computer nie.' : 'Verschlüsselung nicht verfügbar – Passwörter können nicht gespeichert werden.'}</span></div>
+      <div class="pbar"><input class="pin" id="pwQ" type="search" placeholder="Passwörter durchsuchen" value="${esc(prevQ)}"></div>
+      <div id="pwList"></div>
+      <div class="psec"><h3>Nie gespeichert</h3><div id="pwNeverList"></div></div>`;
+    const draw = () => {
+      const q = $('#pwQ', body).value.trim().toLowerCase();
+      const items = d.items.filter((x) => !q || x.origin.toLowerCase().includes(q) || (x.username || '').toLowerCase().includes(q))
+        .sort((a, b) => hostOf(a.origin).localeCompare(hostOf(b.origin)) || (a.username || '').localeCompare(b.username || ''));
+      $('#pwList', body).innerHTML = items.length ? items.map((x) => `<div class="pwrow" data-id="${esc(x.id)}">${letterIco(hostOf(x.origin), x.origin)}
+          <div class="lt" data-noi18n><b>${esc(hostOf(x.origin))}</b><small>${esc(x.username || '–')}</small></div>
+          <code data-noi18n>••••••••</code>
+          <button class="tbtn sm ia" data-eye title="Anzeigen">${icon('eye')}</button>
+          <button class="tbtn sm ia" data-copy title="Passwort kopieren">${icon('copy')}</button>
+          <button class="tbtn sm ia" data-open title="Website öffnen">${icon('ext')}</button>
+          <button class="tbtn sm ia" data-del title="Löschen">${icon('trash')}</button></div>`).join('')
+        : `<div class="empty-st">${icon('key')}<b>${d.items.length ? 'Nichts gefunden' : 'Noch keine gespeicherten Passwörter'}</b>${d.items.length ? '' : 'Wenn du dich irgendwo anmeldest, fragt Lumen, ob es das Passwort speichern soll.'}</div>`;
+      $('#pwNeverList', body).innerHTML = d.never.length ? d.never.map((o) => `<div class="pwrow">${letterIco(hostOf(o), o)}<div class="lt" data-noi18n><b>${esc(hostOf(o))}</b><small>${esc(o)}</small></div><button class="btn sm" data-unnever="${esc(o)}">Entfernen</button></div>`).join('')
+        : '<p class="note">Keine Websites.</p>';
+    };
+    draw();
+    $('#pwQ', body).oninput = draw;
+    body.onclick = async (e) => {
+      const un = e.target.closest('[data-unnever]');
+      if (un) { await L.pw.unnever(un.dataset.unnever); renderPanel(); return; }
+      const row = e.target.closest('.pwrow[data-id]');
+      if (!row) return;
+      const id = row.dataset.id;
+      const x = d.items.find((y) => y.id === id);
+      if (e.target.closest('[data-eye]')) {
+        const code = $('code', row);
+        const btn = e.target.closest('[data-eye]');
+        if (code.classList.contains('shown')) { code.textContent = '••••••••'; code.classList.remove('shown'); btn.innerHTML = icon('eye'); return; }
+        const pw = await L.pw.reveal(id).catch(() => null);
+        if (pw == null) { toast('Passwort konnte nicht entschlüsselt werden'); return; }
+        code.textContent = pw;
+        code.classList.add('shown');
+        btn.innerHTML = icon('eyeoff');
+        setTimeout(() => { if (code.isConnected && code.classList.contains('shown')) { code.textContent = '••••••••'; code.classList.remove('shown'); btn.innerHTML = icon('eye'); } }, 30000);
+      } else if (e.target.closest('[data-copy]')) {
+        toast((await L.pw.copy(id).catch(() => false)) ? 'Passwort kopiert' : 'Passwort konnte nicht entschlüsselt werden');
+      } else if (e.target.closest('[data-open]')) {
+        if (x) { closePanel(); go(x.origin, { newTab: true, noLumen: true }); }
+      } else if (e.target.closest('[data-del]')) {
+        openModal({
+          title: 'Passwort löschen?',
+          body: `<p class="muted" style="margin:0" data-noi18n>${esc(hostOf(x.origin))} · ${esc(x.username || '–')}</p>`,
+          actions: [{ label: 'Abbrechen' }, { label: 'Löschen', primary: true, fn: () => { L.pw.remove(id).then(() => { toast('Passwort gelöscht'); renderPanel(); }); } }]
+        });
+      }
+    };
+  }
+
   // ---------- Sprache ----------
   const langCode = () => `window.LumenI18n && LumenI18n.setLang(${JSON.stringify(settings.lang)}); try { localStorage.setItem('lumenyt:lang', ${JSON.stringify(JSON.stringify(settings.lang))}); } catch (e) {}`;
   function setLanguage(l) {
@@ -1202,6 +1314,7 @@
       { label: 'Verlauf', icon: 'clock', kbd: 'Strg+H', fn: () => openPanel('history') },
       { label: 'Downloads', icon: 'download', kbd: 'Strg+J', fn: () => openPanel('downloads') },
       { label: 'Lesezeichen', icon: 'book', kbd: 'Strg+Shift+O', fn: () => openPanel('bookmarks') },
+      { label: 'Passwörter', icon: 'key', fn: () => openPanel('passwords') },
       { label: 'Erweiterungen', icon: 'puzzle', fn: () => openPanel('extensions') },
       { sep: true },
       { zoom: t && t.wv ? Math.round(t.zoom * 100) + ' %' : '100 %' },
@@ -1264,7 +1377,7 @@
   // ---------- Seitenpanel ----------
   let panelName = null;
   let panelScroll = null;
-  const PANEL_TITLES = { settings: 'Einstellungen', bookmarks: 'Lesezeichen', history: 'Verlauf', extensions: 'Erweiterungen', downloads: 'Downloads' };
+  const PANEL_TITLES = { passwords: 'Passwörter', settings: 'Einstellungen', bookmarks: 'Lesezeichen', history: 'Verlauf', extensions: 'Erweiterungen', downloads: 'Downloads' };
   function openPanel(name, section) {
     panelName = name;
     panelScroll = section || null;
@@ -1287,7 +1400,7 @@
   function renderPanel() {
     const body = $('#panelBody');
     const keep = body.scrollTop;
-    ({ settings: renderSettings, bookmarks: renderBookmarksPanel, history: renderHistoryPanel, extensions: renderExtPanel, downloads: renderDownloadsPanel }[panelName] || (() => {}))(body);
+    ({ passwords: renderPasswordsPanel, settings: renderSettings, bookmarks: renderBookmarksPanel, history: renderHistoryPanel, extensions: renderExtPanel, downloads: renderDownloadsPanel }[panelName] || (() => {}))(body);
     if (panelScroll) {
       const s = $(`[data-sec="${panelScroll}"]`, body);
       if (s) s.scrollIntoView({ block: 'start' });
@@ -1481,6 +1594,11 @@
         </div>
       </div>
 
+      <div class="psec" data-sec="passwords"><h3>Passwörter</h3>
+        <div class="pcard">${sw('offerPasswords', 'Speichern von Passwörtern anbieten', 'Fragt nach jeder Anmeldung: Speichern, Nie oder Nicht jetzt')}${sw('autofillPasswords', 'Anmeldedaten automatisch vorschlagen', 'Beim Klick in ein Anmeldefeld zeigt Lumen deine gespeicherten Konten')}</div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="openPw">${icon('key')}Passwörter verwalten</button></div>
+      </div>
+
       <div class="psec" data-sec="lumen"><h3>YouTube &amp; Lumen Player</h3>
         <div class="pcard">${sw('autoLumen', 'YouTube-Links automatisch im Lumen Player öffnen', 'Gilt für Links aus Suche, Lesezeichen und anderen Seiten. Auf youtube.com selbst surfst du normal weiter.')}</div>
         <div class="row" style="margin-top:10px"><button class="btn sm" id="openPlayer">${icon('lumen')}Lumen Player öffnen</button></div>
@@ -1590,6 +1708,7 @@
       if (t.closest('#newsNow')) { loadNews(true); toast('News werden aktualisiert'); return; }
       if (t.closest('#feedsReset')) { settings.feeds = NEWS.DEFAULT_FEEDS.map((f) => ({ ...f })); saveSettings(); renderPanel(); loadNews(true); return; }
       if (t.closest('#openPlayer')) { closePanel(); openInLumen(null); return; }
+      if (t.closest('#openPw')) { openPanel('passwords'); return; }
       const cl = t.closest('[data-clear]');
       if (cl) {
         const what = cl.dataset.clear;
@@ -1645,6 +1764,7 @@
     bookmarks: () => openPanel('bookmarks'),
     downloads: () => openPanel('downloads'),
     settings: () => openPanel('settings'),
+    passwords: () => openPanel('passwords'),
     find: openFind,
     'find-next': () => { if ($('#findBar').hidden) openFind(); else doFind(false, false); },
     'find-prev': () => { if ($('#findBar').hidden) openFind(); else doFind(false, true); },
@@ -1657,6 +1777,7 @@
     devtools,
     'lumen-player': () => openInLumen(null),
     escape: () => {
+      if (!$('#pwBubble').hidden) { hidePwBubble(); return; }
       if (!$('#menuLayer').hidden) { hideMenu(); return; }
       if (!$('#modalWrap').hidden) { closeModal(); return; }
       if (!$('#findBar').hidden) { closeFind(); return; }

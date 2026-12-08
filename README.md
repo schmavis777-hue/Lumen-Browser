@@ -27,6 +27,7 @@ Dein eigener Desktop-Browser im Lumen-Design mit Startseite, Tabs, Lesezeichen, 
 | **News** | RSS/Atom-Quellen frei wählbar, Kategorien, Karten- oder Listenansicht, Vorschläge zum Hinzufügen (SRF, NZZ, 20 Minuten, tagesschau, heise …) |
 | **Erweiterungen** | Direkt aus dem Chrome Web Store („Zu Lumen hinzufügen“ in der Adresszeile), entpackte Erweiterungen, Popups, Optionen, ein-/ausschalten |
 | **Lumen Player** | YouTube-Videos, Shorts und Playlists auf der Lumen-Bühne: Playlist, Verlauf, Weiterschauen, A-B-Schleife, Tempo, Untertitel, Bildregler, Kinomodus, Ambiente-Licht, Vollbild |
+| **Passwörter** | Nach jeder Anmeldung fragt Lumen „Speichern“, „Nie“ oder „Nicht jetzt“ (wie Chrome). Beim Klick in ein Anmeldefeld schlägt Lumen gespeicherte Konten vor. Verwaltung unter Menü ⋮ → *Passwörter*: anzeigen, kopieren, löschen, „Nie gespeichert“-Liste. Verschlüsselt mit Windows (DPAPI), bleibt auf deinem Computer. |
 | **Sprache** | Deutsch und Englisch, umschaltbar im Menü ⋮ oder unter Einstellungen → *Sprache / Language* (gilt auch für den Lumen Player und die Rechtsklick-Menüs) |
 | **Design** | Dunkel/Hell/System, 7 Akzentfarben + eigene Farbe, Startseiten-Hintergründe (Lumen-Glow, Aurora, Schlicht, eigenes Bild) |
 | **Vollbild** | F11 für den Browser (Leiste erscheint, wenn die Maus an den oberen Rand geht), Videos im Vollbild aus jeder Seite und im Lumen Player |
@@ -52,7 +53,7 @@ Dein Desktop-Lumen-Player bleibt unverändert. Diese YouTube-Version liegt nur h
 
 ```
 build.bat / start.bat     Bauen bzw. direkt starten
-src/main/                 Electron-Hauptprozess (Fenster, Erweiterungen, Speicher, Tastenkürzel)
+src/main/                 Electron-Hauptprozess (Fenster, Erweiterungen, Passwörter, Speicher, Tastenkürzel)
 src/ui/                   Browser-Oberfläche (Tabs, Startseite, News, Einstellungen)
 src/player/               Lumen Player – YouTube-Webversion
 src/shared/yt.js          YouTube-Link-Erkennung

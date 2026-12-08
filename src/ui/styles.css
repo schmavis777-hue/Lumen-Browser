@@ -380,3 +380,28 @@ body.app-fs.reveal #chrome{transform:none}
 body.app-fs #titlebar{padding-right:10px}
 body.html-fs #chrome,body.html-fs #status,body.html-fs #findBar{display:none!important}
 body.html-fs #revealZone{display:none}
+
+/* ---------- Passwörter ---------- */
+#pwBtn{color:var(--acc)}
+#pwBubble{position:fixed;z-index:65;width:360px;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:16px 18px 16px;animation:rise .16s ease-out;user-select:text}
+#pwBubble::before{content:"";position:absolute;top:-7px;right:var(--arrow,24px);width:12px;height:12px;background:var(--panel);border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+.pw-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.pw-head>div{flex:1}
+.pw-ico{width:36px;height:36px;border-radius:11px;background:var(--accSoft);color:var(--acc);display:grid;place-items:center;flex:none}
+.pw-head h3{margin:1px 0 0;font-size:16px;letter-spacing:-.01em}
+.pw-head p{margin:0;color:var(--mute);font-size:12.5px;word-break:break-all}
+#pwBubble .fld{margin-bottom:10px}
+#pwPass{letter-spacing:3px;color:var(--mute)}
+.pw-acts{display:flex;gap:8px;margin-top:14px}
+.pw-acts .btn{height:36px;padding:0 14px;border-radius:10px}
+.pwrow{display:flex;align-items:center;gap:12px;padding:10px 8px;border-radius:12px}
+.pwrow:hover{background:var(--hover)}
+.pwrow .lt{flex:1;overflow:hidden}
+.pwrow .lt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pwrow .lt small{display:block;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pwrow code{font:600 12.5px ui-monospace,Consolas,monospace;color:var(--mute);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pwrow code.shown{color:var(--ink);user-select:all}
+.pwrow .ia{opacity:.55}
+.pwrow:hover .ia{opacity:1}
+.pw-note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--accSoft);color:var(--ink);font-size:12.5px;margin-bottom:14px}
+.pw-note .i{color:var(--acc);margin-top:1px}

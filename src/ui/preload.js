@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
-const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen']);
+const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen', 'pw:offer']);
 
 contextBridge.exposeInMainWorld('lumen', {
   platform: process.platform,
@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld('lumen', {
   openExternal: (url) => inv('shell:openExternal', url),
   showItem: (p) => inv('shell:showItem', p),
   clearData: (what) => inv('data:clear', what),
+  pw: {
+    decide: (d) => inv('pw:decide', d),
+    list: () => inv('pw:list'),
+    reveal: (id) => inv('pw:reveal', id),
+    copy: (id) => inv('pw:copy', id),
+    remove: (id) => inv('pw:remove', id),
+    unnever: (origin) => inv('pw:unnever', origin)
+  },
   info: () => inv('app:info'),
   on: (ch, fn) => {
     if (!EVENTS.has(ch)) return;

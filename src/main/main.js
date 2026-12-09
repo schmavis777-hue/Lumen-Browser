@@ -7,6 +7,7 @@ const fs = require('fs');
 const store = require('./store');
 const ext = require('./extensions');
 const passwords = require('./passwords');
+const defaults = require('./defaults');
 const YT = require('../shared/yt');
 
 const PARTITION = 'persist:lumen';
@@ -84,8 +85,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    const url = argv.find((a) => /^https?:\/\//i.test(a));
-    if (url) send('tab:open', { url, active: true });
+    defaults.urlsFromArgs(argv).forEach((url) => send('tab:open', { url, active: true }));
   });
 }
 
@@ -291,7 +291,7 @@ function shortcutFor(input) {
       case 'r': return s ? 'hard-reload' : 'reload';
       case 'd': return 'bookmark';
       case 'b': return s ? 'toggle-bookmarks-bar' : null;
-      case 'o': return s ? 'bookmarks' : null;
+      case 'o': return s ? 'bookmarks' : 'open-file';
       case 'h': return 'history';
       case 'j': return 'downloads';
       case 'f': return 'find';
@@ -362,6 +362,7 @@ function createWindow() {
     if (params.partition === PARTITION) wp.preload = path.join(SRC, 'main', 'webview-preload.js');
     wp.nodeIntegration = false;
     wp.nodeIntegrationInSubFrames = false;
+    wp.plugins = true; // eingebauter PDF-Viewer von Chromium
     wp.contextIsolation = true;
     if (params.partition !== PARTITION && params.partition !== PLAYER_PARTITION) e.preventDefault();
     if (params.src && !/^(https?:|chrome-extension:|about:|data:|view-source:|file:)/i.test(params.src)) e.preventDefault();
@@ -485,6 +486,24 @@ function registerIpc() {
     return true;
   });
 
+  ipcMain.handle('file:open', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: isEN() ? 'Open file' : 'Datei öffnen',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: isEN() ? 'Viewable files' : 'Anzeigbare Dateien', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'ico', 'mp4', 'webm', 'mkv', 'mov', 'mp3', 'wav', 'ogg', 'oga', 'opus', 'flac', 'm4a', 'aac', 'txt', 'md', 'json', 'xml', 'csv', 'log', 'html', 'htm'] },
+        { name: 'PDF', extensions: ['pdf'] },
+        { name: isEN() ? 'All files' : 'Alle Dateien', extensions: ['*'] }
+      ]
+    });
+    if (r.canceled) return [];
+    return r.filePaths.map((p) => require('url').pathToFileURL(p).href);
+  });
+  ipcMain.handle('defaults:status', () => defaults.status().catch(() => ({ supported: false })));
+  ipcMain.handle('defaults:register', async () => { const s = await defaults.register(); await defaults.openSettings(); return s; });
+  ipcMain.handle('defaults:unregister', () => defaults.unregister());
+  ipcMain.handle('defaults:settings', () => defaults.openSettings());
+
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome,
     node: process.versions.node, platform: process.platform, userData: app.getPath('userData')
@@ -508,9 +527,13 @@ app.whenReady().then(async () => {
   passwords.init({ getWin: () => win, browseSes, send });
   await ext.init([browseSes, playerSes], app.getPath('userData')).catch((e) => console.error('[ext]', e));
   createWindow();
-  const url = process.argv.find((a) => /^https?:\/\//i.test(a));
-  if (url) win.webContents.once('did-finish-load', () => setTimeout(() => send('tab:open', { url, active: true }), 300));
+  const startUrls = defaults.urlsFromArgs(process.argv).concat(pendingOpen.splice(0));
+  if (startUrls.length) win.webContents.once('did-finish-load', () => setTimeout(() => startUrls.forEach((url) => send('tab:open', { url, active: true })), 300));
 });
+
+const pendingOpen = [];
+app.on('open-file', (e, p) => { e.preventDefault(); const url = require('url').pathToFileURL(p).href; if (win) send('tab:open', { url, active: true }); else pendingOpen.push(url); });
+app.on('open-url', (e, url) => { e.preventDefault(); if (win) send('tab:open', { url, active: true }); else pendingOpen.push(url); });
 
 app.on('before-quit', () => store.flush());
 app.on('window-all-closed', () => { store.flush(); app.quit(); });

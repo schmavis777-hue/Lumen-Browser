@@ -1,5 +1,5 @@
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen', 'pw:offer']);
@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld('lumen', {
   openExternal: (url) => inv('shell:openExternal', url),
   showItem: (p) => inv('shell:showItem', p),
   clearData: (what) => inv('data:clear', what),
+  openFile: () => inv('file:open'),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return ''; } },
+  defaults: {
+    status: () => inv('defaults:status'),
+    register: () => inv('defaults:register'),
+    unregister: () => inv('defaults:unregister'),
+    settings: () => inv('defaults:settings')
+  },
   pw: {
     decide: (d) => inv('pw:decide', d),
     list: () => inv('pw:list'),

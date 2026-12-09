@@ -405,3 +405,12 @@ body.html-fs #revealZone{display:none}
 .pwrow:hover .ia{opacity:1}
 .pw-note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--accSoft);color:var(--ink);font-size:12.5px;margin-bottom:14px}
 .pw-note .i{color:var(--acc);margin-top:1px}
+
+/* ---------- Standard-Apps ---------- */
+.defrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.defrow:last-of-type{border-bottom:0}
+.defrow .lt{flex:1}
+.defrow .lt small{display:block;color:var(--mute);font-size:12.5px}
+.defstate{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--raise);color:var(--mute);white-space:nowrap}
+.defstate.ok{background:var(--accSoft);color:var(--acc)}
+.defstate .i{width:14px;height:14px}

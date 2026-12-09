@@ -18,6 +18,9 @@
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
   const isHttp = (u) => /^https?:\/\//i.test(u || '');
+  const isFile = (u) => /^file:/i.test(u || '');
+  const fileURL = (p) => 'file:///' + String(p).replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
+  const VIEWABLE = /\.(pdf|png|jpe?g|gif|webp|avif|svg|bmp|ico|mp4|webm|mkv|mov|mp3|wav|ogg|oga|opus|flac|m4a|aac|txt|md|json|xml|csv|log|html?)$/i;
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const cleanErr = (e) => String((e && e.message) || e || 'Fehler').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const hashColor = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return `hsl(${Math.abs(h) % 360} 55% 45%)`; };
@@ -83,6 +86,7 @@
     if (!s) return null;
     if (/^lumen:\/\//i.test(s)) return s.toLowerCase();
     if (/^(https?|file|chrome-extension|about|data|view-source):/i.test(s)) return s;
+    if (/^[A-Za-z]:[\\/]/.test(s) || /^\\\\/.test(s)) return fileURL(s.replace(/^"|"$/g, ''));
     const kw = /^(\S+)\s+(.+)$/.exec(s);
     if (kw) {
       const hit = Object.keys(ENGINES).find((k) => ENGINES[k].kw === kw[1].toLowerCase());
@@ -156,6 +160,7 @@
     const wv = document.createElement('webview');
     wv.setAttribute('partition', t.type === 'player' ? PPART : PART);
     wv.setAttribute('allowpopups', '');
+    wv.setAttribute('plugins', ''); // PDF-Viewer
     wv.setAttribute('webpreferences', 'spellcheck=yes');
     if (t.type === 'player') {
       wv.classList.add('player');
@@ -283,7 +288,7 @@
     el.setAttribute('aria-selected', t.id === activeId);
     el.classList.toggle('player', t.type === 'player');
     el.title = (t.title || '') + (t.type === 'web' && t.url ? '\n' + t.url : '');
-    const fk = t.loading ? 'L' : t.error ? 'E' : t.type === 'player' ? 'P' : t.type === 'newtab' ? 'N' : (t.favicon || 'G');
+    const fk = t.loading ? 'L' : t.error ? 'E' : t.type === 'player' ? 'P' : t.type === 'newtab' ? 'N' : (t.favicon || (isFile(t.url) ? 'F' : 'G'));
     if (el.dataset.fk !== fk) {
       el.dataset.fk = fk;
       const f = el.querySelector('.fav');
@@ -292,7 +297,7 @@
       else if (t.type === 'player') f.innerHTML = icon('lumen');
       else if (t.type === 'newtab') f.innerHTML = icon('lens');
       else if (t.favicon) f.innerHTML = favImg(t.favicon, t.title, t.url);
-      else f.innerHTML = icon('globe');
+      else f.innerHTML = icon(isFile(t.url) ? 'file' : 'globe');
     }
     el.querySelector('.ttl').textContent = t.type === 'newtab' ? I18N.t('Neuer Tab') : (t.title || hostOf(t.url) || I18N.t('Neuer Tab'));
     const a = el.querySelector('.aud');
@@ -523,7 +528,7 @@
 
   // ---------- Werkzeugleiste ----------
   const cwsId = (u) => { const m = /^https:\/\/(?:chromewebstore\.google\.com\/detail\/(?:[^/]+\/)?|chrome\.google\.com\/webstore\/detail\/(?:[^/]+\/)?)([a-p]{32})/.exec(u || ''); return m ? m[1] : null; };
-  const displayURL = (t) => (t.type === 'newtab' ? '' : t.type === 'player' ? 'lumen://player' : (t.url || t.pending || ''));
+  const displayURL = (t) => { if (t.type === 'newtab') return ''; if (t.type === 'player') return 'lumen://player'; const u = t.url || t.pending || ''; if (isFile(u)) { try { return decodeURIComponent(u.replace(/^file:\/\/\//i, '')).replace(/\//g, '\\'); } catch (_) { return u; } } return u; };
 
   function updateToolbar() {
     const t = activeTab();
@@ -541,6 +546,7 @@
     const sec = $('#secureIco');
     if (t.type === 'player') { sec.innerHTML = icon('lumen'); sec.title = 'Lumen Player'; }
     else if (t.type === 'newtab' || !t.url) { sec.innerHTML = ''; sec.title = ''; }
+    else if (isFile(t.url)) { sec.innerHTML = icon('file'); sec.title = 'Lokale Datei'; }
     else if (/^https:/.test(t.url)) { sec.innerHTML = icon('lock'); sec.title = 'Verbindung ist sicher (HTTPS)'; }
     else if (/^http:/.test(t.url)) { sec.innerHTML = icon('warn', 'warn'); sec.title = 'Nicht sicher – unverschlüsselte Verbindung'; }
     else { sec.innerHTML = icon('globe'); sec.title = ''; }
@@ -1017,6 +1023,41 @@
   };
   $('#playerBtn').onclick = () => openInLumen(null);
 
+  // ---------- Dateien öffnen ----------
+  function openURLs(urls) {
+    urls.forEach((u, i) => {
+      const t = activeTab();
+      if (i === 0 && t && t.type === 'newtab') go(u, { noLumen: true });
+      else go(u, { newTab: true, noLumen: true });
+    });
+  }
+  async function openFiles() {
+    const urls = await L.openFile().catch(() => []);
+    if (urls && urls.length) openURLs(urls);
+  }
+
+  // ---------- Standard-Apps (Windows) ----------
+  async function renderDefaults() {
+    const box = $('#defBox');
+    if (!box) return;
+    const s = await L.defaults.status().catch(() => ({ supported: false }));
+    if (!box.isConnected) return;
+    if (!s.supported) { box.innerHTML = '<p class="note" style="margin:0">Nur unter Windows verfügbar.</p>'; return; }
+    const st = (ok) => `<span class="defstate ${ok ? 'ok' : ''}">${ok ? icon('check') + 'Lumen' : 'Andere App'}</span>`;
+    box.innerHTML = `
+      <div class="defrow"><div class="lt"><b>Standardbrowser für Links</b><small>http- und https-Links aus anderen Programmen</small></div>${st(s.browser)}</div>
+      <div class="defrow"><div class="lt"><b>PDF-Dateien</b><small>Doppelklick auf eine .pdf-Datei</small></div>${st(s.pdf)}</div>
+      ${s.registered && !s.pathOk ? '<p class="note">Lumen wurde verschoben – bitte erneut festlegen.</p>' : ''}
+      <div class="row" style="margin-top:12px">
+        ${s.browser && s.pdf && s.pathOk ? '' : `<button class="btn sm primary" id="defSet">${icon('star')}Lumen als Standard festlegen</button>`}
+        <button class="btn sm" id="defOpen">${icon('gear')}Windows-Einstellungen</button>
+        <button class="btn sm" id="defCheck">${icon('reload')}Erneut prüfen</button>
+        ${s.registered ? `<button class="btn sm danger" id="defRemove">Abmelden</button>` : ''}
+      </div>
+      <p class="note">Windows erlaubt keiner App, sich selbst zum Standard zu machen. Lumen meldet sich an und öffnet die Windows-Einstellungen – dort wählst du „Lumen Browser“ als Webbrowser und für .pdf aus.</p>`;
+  }
+  window.addEventListener('focus', () => { if (panelName === 'settings') renderDefaults(); });
+
   // ---------- Passwörter ----------
   function tabForWc(wcId) {
     return tabs.find((x) => { try { return x.wv && x.ready && x.wv.getWebContentsId() === wcId; } catch (_) { return false; } });
@@ -1207,7 +1248,10 @@
     const prev = downloads.get(d.id);
     downloads.set(d.id, { ...(prev || {}), ...d });
     if (!prev) toast(`Download gestartet: ${d.name}`, { label: 'Anzeigen', fn: () => openPanel('downloads') });
-    if (d.state === 'completed' && prev && prev.state !== 'completed') toast(`Fertig: ${d.name}`, { label: 'Im Ordner zeigen', fn: () => L.showItem(d.path) });
+    if (d.state === 'completed' && prev && prev.state !== 'completed') {
+      if (VIEWABLE.test(d.path || d.name)) toast(`Fertig: ${d.name}`, { label: 'Öffnen', fn: () => openURLs([fileURL(d.path)]) });
+      else toast(`Fertig: ${d.name}`, { label: 'Im Ordner zeigen', fn: () => L.showItem(d.path) });
+    }
     if (d.state === 'interrupted' && prev && prev.state !== 'interrupted') toast(`Download unterbrochen: ${d.name}`);
     renderDlBadge();
     if (panelName === 'downloads') renderPanel();
@@ -1308,6 +1352,7 @@
     const t = activeTab();
     showMenu([
       { label: 'Neuer Tab', icon: 'plus', kbd: 'Strg+T', fn: () => createTab() },
+      { label: 'Datei öffnen …', icon: 'open', kbd: 'Strg+O', fn: openFiles },
       { label: 'Lumen Player', icon: 'lumen', kbd: 'Strg+Shift+Y', fn: () => openInLumen(null) },
       { label: 'Geschlossenen Tab öffnen', icon: 'reload', kbd: 'Strg+Shift+T', disabled: !closedTabs.length, fn: reopenTab },
       { sep: true },
@@ -1491,9 +1536,14 @@
       const p = d.total ? Math.round(d.received / d.total * 100) : 0;
       return `<div class="dl"><b>${esc(d.name)}</b><small>${ST[d.state] || d.state}${d.total ? ` · ${fmt(d.received || 0)} von ${fmt(d.total)}` : ''} · ${esc(hostOf(d.url))}</small>
         ${d.state === 'progressing' || d.state === 'paused' ? `<div class="bar"><i style="width:${p}%"></i></div>` : ''}
-        ${d.state === 'completed' ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-show="${d.id}">${icon('folder')}Im Ordner zeigen</button></div>` : ''}</div>`;
+        ${d.state === 'completed' ? `<div class="row" style="margin-top:8px">${VIEWABLE.test(d.path || d.name) ? `<button class="btn sm" data-view="${d.id}">${icon('open')}In Lumen öffnen</button>` : ''}<button class="btn sm" data-show="${d.id}">${icon('folder')}Im Ordner zeigen</button></div>` : ''}</div>`;
     }).join('');
-    body.onclick = (e) => { const b = e.target.closest('[data-show]'); if (b) { const d = downloads.get(+b.dataset.show); if (d) L.showItem(d.path); } };
+    body.onclick = (e) => {
+      const v = e.target.closest('[data-view]');
+      if (v) { const d = downloads.get(+v.dataset.view); if (d) { closePanel(); openURLs([fileURL(d.path)]); } return; }
+      const b = e.target.closest('[data-show]');
+      if (b) { const d = downloads.get(+b.dataset.show); if (d) L.showItem(d.path); }
+    };
   }
 
   // Erweiterungen-Panel
@@ -1594,6 +1644,10 @@
         </div>
       </div>
 
+      <div class="psec" data-sec="defaults"><h3>Standard-Apps</h3>
+        <div class="pcard pad" id="defBox"><p class="note" style="margin:0">Wird geprüft …</p></div>
+      </div>
+
       <div class="psec" data-sec="passwords"><h3>Passwörter</h3>
         <div class="pcard">${sw('offerPasswords', 'Speichern von Passwörtern anbieten', 'Fragt nach jeder Anmeldung: Speichern, Nie oder Nicht jetzt')}${sw('autofillPasswords', 'Anmeldedaten automatisch vorschlagen', 'Beim Klick in ein Anmeldefeld zeigt Lumen deine gespeicherten Konten')}</div>
         <div class="row" style="margin-top:10px"><button class="btn sm" id="openPw">${icon('key')}Passwörter verwalten</button></div>
@@ -1621,6 +1675,7 @@
       </div>
       <div class="psec" data-sec="about"><h3>Über</h3><p class="note" id="aboutTxt"></p></div>`;
 
+    renderDefaults();
     const info = window.__lumenInfo;
     if (info) $('#aboutTxt', body).innerHTML = `Lumen Browser ${esc(info.version)} · Electron ${esc(info.electron)} · Chromium ${esc(info.chrome)}<br>Daten: ${esc(info.userData)}`;
 
@@ -1709,6 +1764,20 @@
       if (t.closest('#feedsReset')) { settings.feeds = NEWS.DEFAULT_FEEDS.map((f) => ({ ...f })); saveSettings(); renderPanel(); loadNews(true); return; }
       if (t.closest('#openPlayer')) { closePanel(); openInLumen(null); return; }
       if (t.closest('#openPw')) { openPanel('passwords'); return; }
+      if (t.closest('#defSet')) {
+        const btn = t.closest('#defSet');
+        btn.disabled = true;
+        try {
+          await L.defaults.register();
+          toast('Wähle jetzt in den Windows-Einstellungen „Lumen Browser“ aus');
+        } catch (err) { toast('Anmeldung bei Windows fehlgeschlagen: ' + cleanErr(err)); }
+        btn.disabled = false;
+        renderDefaults();
+        return;
+      }
+      if (t.closest('#defOpen')) { L.defaults.settings(); return; }
+      if (t.closest('#defCheck')) { renderDefaults(); return; }
+      if (t.closest('#defRemove')) { await L.defaults.unregister(); toast('Lumen ist bei Windows abgemeldet'); renderDefaults(); return; }
       const cl = t.closest('[data-clear]');
       if (cl) {
         const what = cl.dataset.clear;
@@ -1776,6 +1845,7 @@
     home: () => toNewtab(),
     devtools,
     'lumen-player': () => openInLumen(null),
+    'open-file': () => openFiles(),
     escape: () => {
       if (!$('#pwBubble').hidden) { hidePwBubble(); return; }
       if (!$('#menuLayer').hidden) { hideMenu(); return; }
@@ -1810,6 +1880,8 @@
   document.addEventListener('drop', (e) => {
     if (dragTab != null) return;
     e.preventDefault();
+    const files = [...(e.dataTransfer.files || [])].map((f) => L.pathForFile(f)).filter(Boolean);
+    if (files.length) { openURLs(files.map(fileURL)); return; }
     const u = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
     if (u) go(u.split('\n')[0], { newTab: true });
   });

@@ -189,7 +189,16 @@
     'Passwörter werden mit der Verschlüsselung deines Systems gespeichert und verlassen deinen Computer nie.': 'Passwords are stored with your system’s encryption and never leave your computer.',
     'Verschlüsselung nicht verfügbar – Passwörter können nicht gespeichert werden.': 'Encryption isn’t available – passwords can’t be saved.',
     'Speichern von Passwörtern anbieten': 'Offer to save passwords', 'Fragt nach jeder Anmeldung: Speichern, Nie oder Nicht jetzt': 'Asks after each sign-in: Save, Never or Not now',
-    'Anmeldedaten automatisch vorschlagen': 'Suggest saved sign-ins', 'Beim Klick in ein Anmeldefeld zeigt Lumen deine gespeicherten Konten': 'When you click a sign-in field, Lumen shows your saved accounts'
+    'Anmeldedaten automatisch vorschlagen': 'Suggest saved sign-ins',
+    'Datei öffnen …': 'Open file …', 'Lokale Datei': 'Local file', 'In Lumen öffnen': 'Open in Lumen',
+    'Standard-Apps': 'Default apps', 'Wird geprüft …': 'Checking …', 'Nur unter Windows verfügbar.': 'Only available on Windows.',
+    'Standardbrowser für Links': 'Default browser for links', 'http- und https-Links aus anderen Programmen': 'http and https links from other programs',
+    'PDF-Dateien': 'PDF files', 'Doppelklick auf eine .pdf-Datei': 'Double-clicking a .pdf file', 'Andere App': 'Other app',
+    'Lumen als Standard festlegen': 'Make Lumen the default', 'Windows-Einstellungen': 'Windows settings', 'Erneut prüfen': 'Check again', 'Abmelden': 'Unregister',
+    'Lumen wurde verschoben – bitte erneut festlegen.': 'Lumen was moved – please set it again.',
+    'Windows erlaubt keiner App, sich selbst zum Standard zu machen. Lumen meldet sich an und öffnet die Windows-Einstellungen – dort wählst du „Lumen Browser“ als Webbrowser und für .pdf aus.': 'Windows doesn’t let apps make themselves the default. Lumen registers itself and opens Windows Settings – choose “Lumen Browser” as web browser and for .pdf there.',
+    'Wähle jetzt in den Windows-Einstellungen „Lumen Browser“ aus': 'Now choose “Lumen Browser” in Windows Settings',
+    'Lumen ist bei Windows abgemeldet': 'Lumen was unregistered from Windows', 'Beim Klick in ein Anmeldefeld zeigt Lumen deine gespeicherten Konten': 'When you click a sign-in field, Lumen shows your saved accounts'
   };
 
   const tr1 = (x) => { const r = trCore(x); return r == null ? x : r; };
@@ -225,6 +234,7 @@
     [/^(.+) hinzugefügt$/, (a) => `${a} added`],
     [/^(.+) geladen$/, (a) => `${a} loaded`],
     [/^Daten: (.+)$/, (a) => `Data: ${a}`],
+    [/^Anmeldung bei Windows fehlgeschlagen: (.+)$/, (a) => `Registering with Windows failed: ${a}`],
     [/^· (.+)$/, (a) => `· ${tr1(a)}`],
     [/^(.+) · (Chrome Web Store|Entpackt)$/, (a, b) => `${a} · ${tr1(b)}`],
     [/^vor (\d+) Min\.$/, (n) => `${n} min ago`],

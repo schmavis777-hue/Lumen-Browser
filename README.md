@@ -27,6 +27,8 @@ Dein eigener Desktop-Browser im Lumen-Design mit Startseite, Tabs, Lesezeichen, 
 | **News** | RSS/Atom-Quellen frei wählbar, Kategorien, Karten- oder Listenansicht, Vorschläge zum Hinzufügen (SRF, NZZ, 20 Minuten, tagesschau, heise …) |
 | **Erweiterungen** | Direkt aus dem Chrome Web Store („Zu Lumen hinzufügen“ in der Adresszeile), entpackte Erweiterungen, Popups, Optionen, ein-/ausschalten |
 | **Lumen Player** | YouTube-Videos, Shorts und Playlists auf der Lumen-Bühne: Playlist, Verlauf, Weiterschauen, A-B-Schleife, Tempo, Untertitel, Bildregler, Kinomodus, Ambiente-Licht, Vollbild |
+| **Dateien & PDFs** | Eingebauter PDF-Viewer. PDFs, Bilder, Videos, Musik, Text und HTML öffnen über Menü ⋮ → *Datei öffnen* (Strg+O), per Drag & Drop, durch Einfügen eines Pfads wie `C:\Users\…\Datei.pdf` in die Adresszeile oder direkt aus den Downloads. |
+| **Standard-App** | Lumen meldet sich bei Windows als Browser und PDF-Viewer an (Installer oder Einstellungen → *Standard-Apps*). In den Windows-Einstellungen wählst du Lumen dann für Links und .pdf aus. |
 | **Passwörter** | Nach jeder Anmeldung fragt Lumen „Speichern“, „Nie“ oder „Nicht jetzt“ (wie Chrome). Beim Klick in ein Anmeldefeld schlägt Lumen gespeicherte Konten vor. Verwaltung unter Menü ⋮ → *Passwörter*: anzeigen, kopieren, löschen, „Nie gespeichert“-Liste. Verschlüsselt mit Windows (DPAPI), bleibt auf deinem Computer. |
 | **Sprache** | Deutsch und Englisch, umschaltbar im Menü ⋮ oder unter Einstellungen → *Sprache / Language* (gilt auch für den Lumen Player und die Rechtsklick-Menüs) |
 | **Design** | Dunkel/Hell/System, 7 Akzentfarben + eigene Farbe, Startseiten-Hintergründe (Lumen-Glow, Aurora, Schlicht, eigenes Bild) |

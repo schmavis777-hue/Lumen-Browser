@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Lumen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4h-4"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></symbol>
+  <symbol id="i-star-f" viewBox="0 0 24 24"><path class="f" d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle class="f" cx="12" cy="5.5" r="1.8"/><circle class="f" cx="12" cy="12" r="1.8"/><circle class="f" cx="12" cy="18.5" r="1.8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle class="f" cx="12" cy="16.9" r="1.1"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.4-3.6-8.5s1-5.9 3.6-8.5z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M7 3.8h10a1 1 0 0 1 1 1v15.4l-6-3.9-6 3.9V4.8a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.7 7.7 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="f" d="M7.5 4.6c0-.8.9-1.3 1.6-.9l11 6.6c.7.4.7 1.4 0 1.8l-11 6.6c-.7.4-1.6-.1-1.6-.9z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7.5L18 8v12.5H6z"/><path d="M13.5 3.5V8H18M9 12.5h6M9 16h6"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7V10"/><path d="M3 6.5v12A1.5 1.5 0 0 0 4.5 20h13.2a1.5 1.5 0 0 0 1.4-1l2.4-6.6a1 1 0 0 0-1-1.4H8.3a1.5 1.5 0 0 0-1.4 1L4.5 19"/></symbol>
+  <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><rect x="3.5" y="5" width="13" height="14" rx="2"/><path d="M16.5 9h3a1 1 0 0 1 1 1v7a2 2 0 0 1-4 0M7 9h6M7 12.5h6M7 16h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 2.5-2.5L20 19"/></symbol>
+  <symbol id="i-lumen" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" style="fill:var(--acc);stroke:none"/><path d="M10 7.8v8.4l6.6-4.2z" style="fill:var(--accInk);stroke:none"/></symbol>
+  <symbol id="i-lens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2" style="stroke:var(--acc)"/><circle cx="12" cy="12" r="5.4" style="fill:var(--acc);stroke:none;opacity:.9"/></symbol>
+</svg>
+
+<!-- Leiste oben: immer sichtbar (Rest der Oberfläche liegt bei Bedarf über der Webseite) -->
+<header id="bar">
+  <div class="bar-row" id="barMain">
+    <button class="ib" id="homeBtn" aria-label="Startseite"><svg class="i"><use href="#i-home"/></svg></button>
+    <div id="omni">
+      <span id="sec"></span>
+      <input id="addr" type="url" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Suchen oder Adresse eingeben" aria-label="Adresse und Suche">
+      <button class="ib sm" id="clearBtn" hidden aria-label="Leeren"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <button class="ib yt" id="ytBtn" hidden aria-label="In Lumen abspielen"><svg class="i"><use href="#i-play"/></svg></button>
+    <button class="tabs-btn" id="tabsBtn" aria-label="Tabs"><span id="tabCount">1</span></button>
+    <button class="ib" id="menuBtn" aria-label="Menü"><svg class="i"><use href="#i-dots"/></svg></button>
+  </div>
+  <div class="bar-row" id="barFind" hidden>
+    <svg class="i muted"><use href="#i-search"/></svg>
+    <input id="findIn" type="search" enterkeyhint="search" placeholder="Auf Seite suchen" spellcheck="false">
+    <span id="findCount" class="muted"></span>
+    <button class="ib sm" id="findPrev" aria-label="Vorheriger"><svg class="i"><use href="#i-up"/></svg></button>
+    <button class="ib sm" id="findNext" aria-label="Nächster"><svg class="i"><use href="#i-down"/></svg></button>
+    <button class="ib sm" id="findClose" aria-label="Schliessen"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="prog"></div>
+</header>
+
+<main id="stage">
+  <!-- Vorschläge beim Tippen -->
+  <section class="view" id="sugView">
+    <div class="eng-row" id="sugEngines" role="radiogroup" aria-label="Suchmaschine"></div>
+    <div id="sugList"></div>
+  </section>
+
+  <!-- Startseite -->
+  <section class="view" id="newtab">
+    <div class="nt-bg"></div>
+    <div class="nt-inner">
+      <div class="nt-hero">
+        <svg class="nt-lens" viewBox="0 0 240 240" aria-hidden="true">
+          <defs>
+            <radialGradient id="ntg1" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+            <radialGradient id="ntg2" cx=".5" cy=".5" r=".5"><stop offset=".6" style="stop-color:var(--acc)" stop-opacity=".35"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity="0"/></radialGradient>
+          </defs>
+          <circle cx="120" cy="120" r="118" fill="url(#ntg2)"/>
+          <g class="ring" style="stroke:var(--acc)" stroke-linecap="round" stroke-width="3" id="ntRing"></g>
+          <circle cx="120" cy="120" r="84" style="fill:var(--panel);stroke:var(--line2)" stroke-width="2"/>
+          <circle cx="120" cy="120" r="66" style="fill:var(--acc)"/>
+          <circle cx="120" cy="120" r="66" fill="url(#ntg1)"/>
+          <path d="M108 96v48l40-24z" style="fill:var(--accInk)"/>
+        </svg>
+        <div class="nt-clock" id="ntClock"><b id="ntTime">00:00</b><span id="ntDate"></span></div>
+        <h1 id="ntGreet">Willkommen bei Lumen</h1>
+      </div>
+      <button class="nt-search" id="ntSearch"><span id="ntEngine"></span><span class="ph" id="ntPh">Suchen oder Adresse eingeben</span><svg class="i"><use href="#i-search"/></svg></button>
+      <div class="eng-row center" id="ntEngines" role="radiogroup" aria-label="Suchmaschine"></div>
+      <div id="ntTiles" class="tiles"></div>
+      <section id="ntNews" class="news">
+        <div class="news-head">
+          <h2><svg class="i"><use href="#i-news"/></svg>News</h2>
+          <span class="sp"></span>
+          <button class="ib sm" id="newsRefresh" aria-label="Aktualisieren"><svg class="i"><use href="#i-reload"/></svg></button>
+          <button class="chip" id="newsCustomize"><svg class="i"><use href="#i-gear"/></svg>Anpassen</button>
+        </div>
+        <div id="newsCats" class="chips"></div>
+        <div id="newsGrid" class="news-grid"></div>
+        <p id="newsInfo" class="note center"></p>
+      </section>
+    </div>
+  </section>
+
+  <!-- Tab-Übersicht -->
+  <section class="view" id="tabsView">
+    <div class="vhead"><h2 id="tabsTitle">Tabs</h2><span class="sp"></span><button class="chip" id="closeAllBtn">Alle schliessen</button></div>
+    <div id="tabGrid" class="tab-grid"></div>
+    <button class="fab" id="newTabFab" aria-label="Neuer Tab"><svg class="i"><use href="#i-plus"/></svg></button>
+  </section>
+
+  <!-- Panels: Lesezeichen, Verlauf, Downloads, Einstellungen -->
+  <section class="view" id="panel">
+    <div class="vhead"><button class="ib" id="panelBack" aria-label="Zurück"><svg class="i"><use href="#i-back"/></svg></button><h2 id="panelTitle"></h2></div>
+    <div id="panelBody"></div>
+  </section>
+</main>
+
+<div id="sheetWrap" hidden><div id="sheet" role="dialog"></div></div>
+<div id="modalWrap" hidden><div class="modal" role="dialog"><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalActions"></div></div></div>
+<div id="toast" role="status"></div>
+
+<script src="/shared/i18n.js"></script>
+<script src="/shared/yt.js"></script>
+<script src="engines.js"></script>
+<script src="news.js"></script>
+<script src="mobile.js"></script>
+</body>
+</html>

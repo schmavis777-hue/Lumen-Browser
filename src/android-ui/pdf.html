@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=6,user-scalable=yes">
+<title>PDF</title>
+<style>
+  /* Lumen PDF-Viewer: Seiten werden von Android (PdfRenderer) als Bild geliefert */
+  html,body{margin:0;background:#2a2a30;font:14px/1.4 "Inter Tight",Roboto,system-ui,sans-serif;color:#f1efea}
+  #pages{display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px 0 60px}
+  .pg{width:calc(100% - 16px);max-width:1100px;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.35);position:relative}
+  .pg img{display:block;width:100%;height:100%}
+  #badge{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(9,9,11,.85);padding:7px 14px;border-radius:999px;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;transition:opacity .4s}
+  #msg{padding:60px 24px;text-align:center;color:#c9c6cf}
+</style>
+</head>
+<body>
+<div id="pages"><div id="msg">PDF wird geladen …</div></div>
+<div id="badge" hidden></div>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const doc = q.get('doc') || '';
+  const name = q.get('name') || 'PDF';
+  document.title = name;
+  const en = (navigator.language || '').startsWith('en');
+  const box = document.getElementById('pages');
+  const badge = document.getElementById('badge');
+  let info;
+  try {
+    const r = await fetch('/pdf/info?doc=' + encodeURIComponent(doc));
+    if (!r.ok) throw new Error(r.status);
+    info = await r.json();
+  } catch (e) {
+    document.getElementById('msg').textContent = en ? 'The PDF could not be opened.' : 'Die PDF konnte nicht geöffnet werden.';
+    return;
+  }
+  const w = Math.min(2000, Math.round(Math.min(window.innerWidth, 1100) * (window.devicePixelRatio || 1) * 1.6));
+  box.innerHTML = '';
+  const total = info.pages.length;
+  info.pages.forEach(([pw, ph], i) => {
+    const d = document.createElement('div');
+    d.className = 'pg';
+    d.style.aspectRatio = pw + ' / ' + ph;
+    d.dataset.i = i;
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = (en ? 'Page ' : 'Seite ') + (i + 1);
+    img.src = '/pdf/page?doc=' + encodeURIComponent(doc) + '&i=' + i + '&w=' + w;
+    d.appendChild(img);
+    box.appendChild(d);
+  });
+  let hideT;
+  const io = new IntersectionObserver((entries) => {
+    const vis = entries.filter((e) => e.isIntersecting).map((e) => +e.target.dataset.i);
+    if (!vis.length) return;
+    badge.hidden = false;
+    badge.style.opacity = 1;
+    badge.textContent = (Math.min(...vis) + 1) + ' / ' + total;
+    clearTimeout(hideT);
+    hideT = setTimeout(() => { badge.style.opacity = 0; }, 1500);
+  }, { threshold: 0.5 });
+  document.querySelectorAll('.pg').forEach((p) => io.observe(p));
+})();
+</script>
+</body>
+</html>

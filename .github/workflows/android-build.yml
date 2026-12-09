@@ -1,0 +1,70 @@
+name: Android-Build
+
+# Baut die Handy-App (APK) des Lumen Browsers – ohne Android Studio, komplett auf GitHub.
+# - Manuell starten: Actions > Android-Build > Run workflow (Ergebnis als Artefakt)
+# - Automatisch bei Änderungen an der Android-App (Ergebnis als Artefakt)
+# - Tag pushen (z. B. v1.0.0): APK zusätzlich im GitHub-Release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: [main, 'android-*']
+    paths:
+      - 'android/**'
+      - 'src/android-ui/**'
+      - 'src/player/**'
+      - 'src/shared/**'
+      - 'src/ui/engines.js'
+      - 'src/ui/news.js'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Oberfläche und YouTube-Logik ins Android-Projekt übernehmen
+        run: node android/prepare-assets.js
+
+      - name: APK bauen
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: APK-Dateien benennen
+        run: |
+          mkdir -p out
+          for f in android/app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$f"); n=${n/app-release/Lumen-Browser}
+            cp "$f" "out/$n"
+          done
+          ls -la out
+
+      - name: APK als Artefakt ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-Browser-Android
+          path: out/*.apk
+          if-no-files-found: error
+
+      - name: Release ergänzen
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk

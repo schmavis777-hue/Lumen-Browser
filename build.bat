@@ -21,9 +21,25 @@ if errorlevel 1 (
 for /f "delims=" %%v in ('node -v') do echo   Node.js %%v gefunden
 echo.
 
+rem Zertifikate aus dem Windows-Speicher verwenden. Noetig in Netzwerken/mit Virenscannern,
+rem die verschluesselte Verbindungen pruefen ("self-signed certificate in certificate chain").
+node --use-system-ca -e "" >nul 2>nul
+if not errorlevel 1 (
+  set "NODE_OPTIONS=--use-system-ca %NODE_OPTIONS%"
+  set "NODE_USE_SYSTEM_CA=1"
+  echo   Windows-Zertifikatsspeicher wird verwendet.
+  echo.
+)
+
+rem Reste eines abgebrochenen Electron-Downloads entfernen
+if exist "node_modules\electron" if not exist "node_modules\electron\dist\electron.exe" (
+  echo   Unvollstaendige Electron-Installation gefunden, wird neu geladen ...
+  rmdir /s /q "node_modules\electron" 2>nul
+)
+
 echo [1/4] Abhaengigkeiten installieren (npm install) ...
 call npm install --no-fund
-if errorlevel 1 goto :fail
+if errorlevel 1 goto :installfail
 
 echo.
 echo [2/4] Sicherheitsluecken beheben (npm audit fix --force) ...
@@ -43,7 +59,24 @@ if errorlevel 1 (
   copy /y package.json.bak package.json >nul
   if exist package-lock.json.bak copy /y package-lock.json.bak package-lock.json >nul
   call npm install --no-fund
-  if errorlevel 1 goto :fail
+  if errorlevel 1 goto :installfail
+echo.
+echo [FEHLER] npm install ist fehlgeschlagen.
+echo.
+echo   Steht oben "self-signed certificate" oder "certificate":
+echo     Dein Netzwerk oder Virenscanner prueft verschluesselte Verbindungen.
+echo     - Node.js auf die neueste LTS-Version aktualisieren: https://nodejs.org
+echo     - Arbeits- oder Schulnetz? In einem anderen Netz versuchen, z. B. Handy-Hotspot,
+echo       oder die IT nach dem Firmen-Zertifikat fragen.
+echo.
+echo   Steht oben "EPERM":
+echo     Eine Datei ist gesperrt. Explorer-Fenster im Projektordner und Editoren schliessen,
+echo     den Ordner "node_modules" loeschen und build.bat erneut starten.
+echo.
+pause
+exit /b 1
+
+:fail
   call npm run dist
   if errorlevel 1 goto :fail
 )

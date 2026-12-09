@@ -35,6 +35,16 @@ Dein eigener Desktop-Browser im Lumen-Design mit Startseite, Tabs, Lesezeichen, 
 | **Vollbild** | F11 für den Browser (Leiste erscheint, wenn die Maus an den oberen Rand geht), Videos im Vollbild aus jeder Seite und im Lumen Player |
 | **Sonstiges** | Verlauf, Downloads, Suchen auf der Seite, Zoom, Entwicklertools, Rechtschreibprüfung, Berechtigungsabfragen, „Im Standardbrowser öffnen“ |
 
+## Android-App (APK)
+
+**Variante A – auf deinem PC:** `build-apk.bat` doppelklicken. Beim ersten Mal werden Java, die Android-Werkzeuge und Gradle automatisch geladen (ca. 1 GB), danach geht es schnell. Die App liegt dann in `dist-android\Lumen-Browser.apk`.
+
+**Variante B – ohne Installation, auf GitHub:** Bei jeder Änderung an der Android-App baut GitHub die APK automatisch (Actions → *Android-Build* → Artefakt *Lumen-Browser-Android*). Manuell: Actions → Android-Build → *Run workflow*. Mit einem Tag wie `v1.0.0` landet die APK zusätzlich im Release.
+
+Aufs Handy: APK hinüberschicken, antippen, „Installieren“ (beim ersten Mal die Installation aus dieser Quelle erlauben). Danach in Lumen: Menü ⋮ → Einstellungen → **Als Standardbrowser festlegen**.
+
+Auf Android gibt es Tabs, Startseite mit News und Suchmaschinen-Auswahl, Lesezeichen, Verlauf, Downloads, PDF-Viewer, den Lumen Player für YouTube, Auf Seite suchen, Desktop-Version und Deutsch/English. Chrome-Erweiterungen und der Passwort-Manager sind nur in der Windows-Version – auf Android übernimmt der Autofill-Dienst des Handys (z. B. Google Passwortmanager) das Ausfüllen.
+
 ## YouTube im Lumen Player öffnen
 
 - Auf einer YouTube-Seite oben im Adressfeld auf **„In Lumen abspielen“** klicken.
@@ -60,6 +70,8 @@ src/ui/                   Browser-Oberfläche (Tabs, Startseite, News, Einstellu
 src/player/               Lumen Player – YouTube-Webversion
 src/shared/yt.js          YouTube-Link-Erkennung
 src/shared/i18n.js        Sprachumschaltung Deutsch / English
+src/android-ui/           Oberfläche der Android-App
+android/                  Android-Projekt (Kotlin), build-apk.bat baut daraus die APK
 build/                    App-Icon
 ```
 

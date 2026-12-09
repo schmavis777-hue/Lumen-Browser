@@ -1,0 +1,34 @@
+# Netlify veröffentlicht nur die Vorstellungsseite im Ordner "website".
+# "base" sorgt dafür, dass Netlify die package.json des Browsers (Electron) im
+# Hauptordner ignoriert – es wird nichts installiert und nichts gebaut.
+# In Netlify: "Add new site" > "Import an existing project" > dieses Repo wählen.
+# Alle Einstellungen kommen aus dieser Datei, du musst nichts eintragen.
+
+[build]
+  base    = "website"
+  publish = "."
+  command = "echo 'Statische Seite - kein Build noetig'"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+# Kurze Adressen: /github und /download
+[[redirects]]
+  from = "/github"
+  to = "https://github.com/schmavis777-hue/Lumen-Browser"
+  status = 302
+
+[[redirects]]
+  from = "/download"
+  to = "/#download"
+  status = 302

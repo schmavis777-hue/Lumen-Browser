@@ -17,6 +17,10 @@ Dein eigener Desktop-Browser im Lumen-Design mit Startseite, Tabs, Lesezeichen, 
 
 > `npm audit fix --force` darf Pakete auf neue Hauptversionen heben. Scheitert der Build danach, stellt `build.bat` die vorherigen Versionen automatisch wieder her und baut erneut.
 
+## Website
+
+Im Ordner `website/` liegt eine Vorstellungsseite für Lumen (Deutsch/Englisch). Mit der `netlify.toml` lässt sie sich direkt auf Netlify veröffentlichen: In Netlify „Add new site“ → „Import an existing project“ → dieses Repo wählen – alle Einstellungen kommen aus der Datei. Netlify veröffentlicht nur `website/` und baut den Browser nicht.
+
 ## Was drin ist
 
 | Bereich | Funktionen |
@@ -72,7 +76,8 @@ src/shared/yt.js          YouTube-Link-Erkennung
 src/shared/i18n.js        Sprachumschaltung Deutsch / English
 src/android-ui/           Oberfläche der Android-App
 android/                  Android-Projekt (Kotlin), build-apk.bat baut daraus die APK
-build/                    App-Icon
+build/                    App-Icon und Installer-Skript
+website/                  Vorstellungsseite (Netlify, siehe netlify.toml)
 ```
 
 Daten (Lesezeichen, Verlauf, Einstellungen, Erweiterungen) liegen in `%APPDATA%\Lumen Browser`.

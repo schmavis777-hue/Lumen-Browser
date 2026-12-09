@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumen Browser – Dein Browser. Deine Bühne.</title>
+<meta name="description" content="Lumen ist ein Browser für Windows und Android mit eigener Startseite, News, Suchmaschinen-Auswahl, Lumen Player für YouTube, Passwort-Manager und PDF-Viewer. Auf Deutsch und Englisch.">
+<meta name="theme-color" content="#09090b">
+<meta property="og:title" content="Lumen Browser">
+<meta property="og:description" content="Dein Browser. Deine Bühne. Startseite mit News, Lumen Player für YouTube, Passwörter, PDFs – für Windows und Android.">
+<meta property="og:image" content="img/desktop-start.webp">
+<link rel="icon" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Lumen – Vorstellungsseite. Gleiche Designsprache wie die App: schwarze Bühne, Signalrot #ff4d2e, Inter Tight */
+:root{--bg:#09090b;--panel:#141417;--raise:#1b1b20;--ink:#f1efea;--mute:#9a98a1;--line:#25252b;--line2:#33333b;--acc:#ff4d2e;--accInk:#1c0904;--max:1180px;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Inter Tight","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:6px}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 24px}
+.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.f{fill:currentColor;stroke:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+
+/* Navigation */
+.nav{position:sticky;top:0;z-index:50;background:rgba(9,9,11,.72);backdrop-filter:blur(14px);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.scrolled{border-bottom-color:var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:22px;height:68px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.01em;text-decoration:none}
+.logo svg{width:30px;height:30px;filter:drop-shadow(0 0 12px rgba(255,77,46,.45))}
+.nav nav{display:flex;gap:4px;margin-left:auto}
+.nav nav a{padding:8px 12px;border-radius:10px;text-decoration:none;color:var(--mute);font-weight:500;font-size:15px}
+.nav nav a:hover{color:var(--ink);background:var(--raise)}
+.lang{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px}
+.lang button{border:0;background:none;color:var(--mute);font:600 13px var(--font,inherit);padding:6px 10px;border-radius:9px;cursor:pointer}
+.lang button.on{background:var(--ink);color:var(--bg)}
+@media(max-width:820px){.nav nav{display:none}.lang{margin-left:auto}}
+
+/* Knöpfe */
+.btn{display:inline-flex;align-items:center;gap:10px;height:52px;padding:0 22px;border-radius:16px;font-weight:700;font-size:16px;text-decoration:none;border:1px solid var(--line2);background:var(--panel);transition:transform .15s,filter .15s,border-color .15s}
+.btn:hover{transform:translateY(-2px);border-color:var(--mute)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accInk);box-shadow:0 14px 40px -14px var(--acc)}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn small{display:block;font-weight:500;font-size:12px;opacity:.75;margin-top:-4px}
+.btn .stack{display:flex;flex-direction:column;line-height:1.25}
+
+/* Hero */
+.hero{position:relative;padding:70px 0 40px;text-align:center;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-200px -20% auto;height:820px;background:radial-gradient(ellipse 55% 50% at 50% 35%,rgba(255,77,46,.28),transparent 70%);pointer-events:none}
+.lens{width:120px;height:120px;margin:0 auto 26px;position:relative;filter:drop-shadow(0 18px 40px rgba(255,77,46,.45))}
+.lens .ring{animation:spin 50s linear infinite;transform-origin:120px 120px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;border:1px solid var(--line2);background:rgba(20,20,23,.7);color:var(--mute);font-size:14px;font-weight:600;margin-bottom:22px}
+.eyebrow b{color:var(--acc)}
+h1{font-size:clamp(42px,7vw,84px);line-height:1;letter-spacing:-.045em;margin:0 0 20px;font-weight:800;position:relative}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),#ff9a6b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(18px,2.1vw,21px);color:var(--mute);max-width:680px;margin:0 auto 34px;position:relative}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;position:relative}
+.facts{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin:26px 0 0;color:var(--mute);font-size:14px;font-weight:500;position:relative}
+.facts span{display:flex;align-items:center;gap:7px}
+.facts .i{width:17px;height:17px;color:var(--acc)}
+
+/* Geräte */
+.stage{position:relative;margin:56px auto 0;max-width:1080px}
+.window{border-radius:16px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 50px 120px -40px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.03),0 30px 90px -50px rgba(255,77,46,.5);background:var(--panel)}
+.phone{position:absolute;right:-28px;bottom:-40px;width:23%;min-width:150px;border-radius:30px;padding:7px;background:#1d1d22;border:1px solid var(--line2);box-shadow:0 40px 80px -30px rgba(0,0,0,.95)}
+.phone img{border-radius:24px}
+@media(max-width:760px){.phone{position:relative;right:auto;bottom:auto;width:58%;margin:-90px auto 0}}
+
+/* Abschnitte */
+section{padding:110px 0 0}
+.sec-head{text-align:center;max-width:720px;margin:0 auto 52px}
+.kicker{color:var(--acc);font-weight:700;font-size:14px;letter-spacing:.12em;text-transform:uppercase}
+h2{font-size:clamp(32px,4.5vw,52px);line-height:1.05;letter-spacing:-.035em;margin:10px 0 14px;font-weight:800}
+.sec-head p{color:var(--mute);margin:0;font-size:18px}
+
+/* Funktionen */
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;transition:transform .2s,border-color .2s}
+.card:hover{transform:translateY(-4px);border-color:var(--line2)}
+.card .ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:rgba(255,77,46,.14);color:var(--acc);margin-bottom:16px}
+.card h3{margin:0 0 6px;font-size:18px;letter-spacing:-.01em}
+.card p{margin:0;color:var(--mute);font-size:15px;line-height:1.55}
+
+/* Spotlights */
+.spot{display:grid;grid-template-columns:1fr 1.25fr;gap:56px;align-items:center}
+.spot.rev{grid-template-columns:1.25fr 1fr}
+.spot.rev .txt{order:2}
+@media(max-width:900px){.spot,.spot.rev{grid-template-columns:1fr;gap:30px}.spot.rev .txt{order:0}}
+.spot h2{text-align:left;font-size:clamp(30px,3.8vw,44px)}
+.spot p{color:var(--mute);margin:0 0 18px}
+.ticks{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.ticks li{display:flex;gap:10px;align-items:flex-start}
+.ticks .i{width:20px;height:20px;color:var(--acc);margin-top:3px}
+.shot{border-radius:18px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 40px 90px -40px rgba(0,0,0,.9)}
+.swatches{display:flex;gap:10px;margin:22px 0 0;align-items:center;color:var(--mute);font-size:14px}
+.swatches button{width:30px;height:30px;border-radius:50%;border:0;cursor:pointer;background:var(--c);box-shadow:inset 0 0 0 2px rgba(255,255,255,.15)}
+.swatches button.on{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--c)}
+.phones{display:flex;gap:16px;justify-content:center;align-items:flex-end}
+.phones .phone{position:relative;right:auto;bottom:auto;width:31%;min-width:0}
+.phones .phone:nth-child(2){transform:translateY(-34px)}
+
+/* Download */
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:860px){.dl{grid-template-columns:1fr}}
+.dlc{background:var(--panel);border:1px solid var(--line);border-radius:26px;padding:30px;display:flex;flex-direction:column;gap:18px;position:relative;overflow:hidden}
+.dlc::after{content:"";position:absolute;right:-90px;top:-90px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,rgba(255,77,46,.18),transparent 70%)}
+.dlc h3{margin:0;font-size:26px;letter-spacing:-.02em;display:flex;align-items:center;gap:12px}
+.dlc h3 .i{width:30px;height:30px;color:var(--acc)}
+.dlc ol{margin:0;padding-left:22px;color:var(--mute);display:grid;gap:8px}
+.dlc ol b{color:var(--ink)}
+.dlc code{font:600 14px ui-monospace,Consolas,monospace;background:var(--raise);padding:2px 7px;border-radius:7px;color:var(--ink)}
+.dlc .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:auto}
+.note{font-size:14px;color:var(--mute);margin:0}
+
+/* FAQ */
+.faq{max-width:820px;margin:0 auto;display:grid;gap:10px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:0 22px}
+summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;padding:20px 0;font-weight:700;font-size:17px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:400;color:var(--acc);transition:transform .2s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin:0 0 20px;color:var(--mute)}
+
+footer{margin-top:120px;border-top:1px solid var(--line);padding:36px 0 50px;color:var(--mute);font-size:14px}
+footer .wrap{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+footer a{color:var(--mute)}
+footer .sp{flex:1}
+
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><rect x="3.5" y="5" width="13" height="14" rx="2"/><path d="M16.5 9h3a1 1 0 0 1 1 1v7a2 2 0 0 1-4 0M7 9h6M7 12.5h6M7 16h4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="f" d="M7.5 4.6c0-.8.9-1.3 1.6-.9l11 6.6c.7.4.7 1.4 0 1.8l-11 6.6c-.7.4-1.6-.1-1.6-.9z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 4.5a2 2 0 0 1 4 0V6h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 0 0 0 4H18v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V20H5a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H4V7a1 1 0 0 1 1-1h4z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7.5L18 8v12.5H6z"/><path d="M13.5 3.5V8H18M9 12.5h6M9 16h6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.4-3.6-8.5s1-5.9 3.6-8.5z"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3.5 5.5 10.5 4.5v7h-7zM12.5 4.2 20.5 3v8.5h-8zM3.5 12.5h7v7l-7-1zM12.5 12.5h8V21l-8-1.2z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path class="f" d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.7c-2.7.6-3.2-1.2-3.2-1.2-.4-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.3-1.1-4.3-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.2 2.6-1 2.6-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.6 0 3.6-2.2 4.5-4.3 4.7.3.3.6.9.6 1.8v2.7c0 .3.2.6.7.5A9.5 9.5 0 0 0 12 2.5z"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2M6 5c.6 3.3 2.6 6 5.5 7.5M11 5c-.8 3.8-3.4 6.6-7 8"/><path d="m12.5 20 4-9 4 9M14 17h5"/></symbol>
+</svg>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Lumen Browser">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#ff4d2e"/><circle cx="16" cy="16" r="9" fill="none" stroke="#1c0904" stroke-width="2" opacity=".35"/><path d="M13 10.5v11l9-5.5z" fill="#1c0904"/></svg>
+      Lumen
+    </a>
+    <nav aria-label="Seitennavigation">
+      <a href="#funktionen" data-en="Features">Funktionen</a>
+      <a href="#player">Lumen Player</a>
+      <a href="#android">Android</a>
+      <a href="#download">Download</a>
+      <a href="#faq" data-en="FAQ">Fragen</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Sprache / Language"><button data-lang="de" class="on">DE</button><button data-lang="en">EN</button></div>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <svg class="lens" viewBox="0 0 240 240" aria-hidden="true">
+        <defs>
+          <radialGradient id="g1" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#ff7a5c"/><stop offset=".55" stop-color="#ff4d2e"/><stop offset="1" stop-color="#8a1d0a"/></radialGradient>
+          <radialGradient id="g2" cx=".5" cy=".5" r=".5"><stop offset=".6" stop-color="#ff4d2e" stop-opacity=".35"/><stop offset="1" stop-color="#ff4d2e" stop-opacity="0"/></radialGradient>
+        </defs>
+        <circle cx="120" cy="120" r="118" fill="url(#g2)"/>
+        <g class="ring" stroke="#ff4d2e" stroke-linecap="round" stroke-width="3" id="ring"></g>
+        <circle cx="120" cy="120" r="84" fill="#141417" stroke="#2a2a30" stroke-width="2"/>
+        <circle cx="120" cy="120" r="66" fill="url(#g1)"/>
+        <ellipse cx="104" cy="96" rx="26" ry="14" fill="#fff" opacity=".18" transform="rotate(-30 104 96)"/>
+        <path d="M108 96v48l40-24z" fill="#1c0904"/>
+      </svg>
+      <div class="eyebrow"><b>●</b> <span data-en="For Windows &amp; Android · German &amp; English">Für Windows &amp; Android · Deutsch &amp; Englisch</span></div>
+      <h1 data-en="Your browser.<br><em>Your stage.</em>">Dein Browser.<br><em>Deine Bühne.</em></h1>
+      <p class="lead" data-en="Lumen brings a start page with your news, a search engine of your choice, the Lumen Player for YouTube, a password manager and a PDF viewer together – in a dark design that puts the web first.">Lumen vereint eine Startseite mit deinen News, die Suchmaschine deiner Wahl, den Lumen Player für YouTube, einen Passwort-Manager und einen PDF-Viewer – in einem dunklen Design, das dem Web die Bühne lässt.</p>
+      <div class="cta">
+        <a class="btn pri" href="#download"><svg class="i"><use href="#i-download"/></svg><span data-en="Get Lumen">Lumen holen</span></a>
+        <a class="btn" href="https://github.com/schmavis777-hue/Lumen-Browser" rel="noopener"><svg class="i"><use href="#i-github"/></svg><span data-en="Source code on GitHub">Quellcode auf GitHub</span></a>
+      </div>
+      <div class="facts">
+        <span><svg class="i"><use href="#i-check"/></svg><span data-en="Free">Kostenlos</span></span>
+        <span><svg class="i"><use href="#i-check"/></svg><span data-en="Passwords stay on your computer">Passwörter bleiben auf deinem Computer</span></span>
+        <span><svg class="i"><use href="#i-check"/></svg><span data-en="No account needed">Kein Konto nötig</span></span>
+      </div>
+      <div class="stage">
+        <div class="window"><img src="img/desktop-start.webp" data-en-src="img/desktop-start-en.webp" width="1600" height="1000" alt="Lumen Browser unter Windows: Startseite mit Uhr, Suchfeld, Suchmaschinen-Auswahl, Schnellzugriff und News" data-en-alt="Lumen Browser on Windows: start page with clock, search box, search engine picker, quick access and news"></div>
+        <div class="phone"><img src="img/android-start.webp" width="720" height="1548" alt="Lumen Browser auf Android: Startseite" data-en-alt="Lumen Browser on Android: start page" loading="lazy"></div>
+      </div>
+    </div>
+  </div>
+
+  <section id="funktionen">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="Features">Funktionen</span>
+        <h2 data-en="Everything a browser needs.<br>And a little more.">Alles, was ein Browser braucht.<br>Und ein bisschen mehr.</h2>
+        <p data-en="Built on Chromium – fast, compatible with today’s web and familiar from day one.">Gebaut auf Chromium – schnell, kompatibel mit dem heutigen Web und vom ersten Tag an vertraut.</p>
+      </div>
+      <div class="grid">
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-search"/></svg></div><h3 data-en="Your search engine">Deine Suchmaschine</h3><p data-en="Google, Bing, DuckDuckGo, Brave, Ecosia, Startpage, Qwant, YouTube, Wikipedia – or your own. Shortcuts like “yt lofi”.">Google, Bing, DuckDuckGo, Brave, Ecosia, Startpage, Qwant, YouTube, Wikipedia – oder eine eigene. Kürzel wie „yt lofi“.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-news"/></svg></div><h3 data-en="Your news">Deine News</h3><p data-en="Any RSS or Atom feed on your start page, with categories, cards or list view.">Beliebige RSS- und Atom-Feeds auf der Startseite, mit Kategorien, Karten- oder Listenansicht.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-play"/></svg></div><h3>Lumen Player</h3><p data-en="YouTube on its own stage: playlist, resume, A-B loop, picture controls, theater mode.">YouTube auf eigener Bühne: Playlist, Weiterschauen, A-B-Schleife, Bildregler, Kinomodus.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-key"/></svg></div><h3 data-en="Passwords">Passwörter</h3><p data-en="“Save password?” after every sign-in – save, never or not now. Encrypted by Windows.">„Passwort speichern?“ nach jeder Anmeldung – speichern, nie oder nicht jetzt. Verschlüsselt von Windows.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-puzzle"/></svg></div><h3 data-en="Chrome extensions">Chrome-Erweiterungen</h3><p data-en="Install many extensions straight from the Chrome Web Store – ad blockers, translators, Dark Reader.">Viele Erweiterungen direkt aus dem Chrome Web Store – Werbeblocker, Übersetzer, Dark Reader.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-file"/></svg></div><h3 data-en="PDFs &amp; files">PDFs &amp; Dateien</h3><p data-en="Built-in PDF viewer. Images, videos, music and text open right in a tab.">Eingebauter PDF-Viewer. Bilder, Videos, Musik und Text öffnen direkt im Tab.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><h3 data-en="On your phone">Auch aufs Handy</h3><p data-en="The Android app brings tabs, news, bookmarks and the Lumen Player to your phone.">Die Android-App bringt Tabs, News, Lesezeichen und den Lumen Player aufs Handy.</p></div>
+        <div class="card reveal"><div class="ic"><svg class="i"><use href="#i-lang"/></svg></div><h3 data-en="German &amp; English">Deutsch &amp; Englisch</h3><p data-en="One click in the menu switches the whole browser – menus, player and settings.">Ein Klick im Menü stellt den ganzen Browser um – Menüs, Player und Einstellungen.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap spot">
+      <div class="txt reveal">
+        <span class="kicker" data-en="Start page">Startseite</span>
+        <h2 data-en="Make it yours.">Mach sie zu deiner.</h2>
+        <p data-en="Clock and greeting, the search engine of your choice, quick access to your favourite sites and the news you care about. Pick an accent colour and a background – Lumen glow, aurora, plain or your own picture.">Uhr und Begrüssung, die Suchmaschine deiner Wahl, Schnellzugriff auf deine Lieblingsseiten und die News, die dich interessieren. Dazu Akzentfarbe und Hintergrund – Lumen-Glow, Aurora, schlicht oder ein eigenes Bild.</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Add your own news sources or pick from suggestions">Eigene News-Quellen oder Vorschläge mit einem Klick</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Dark, light or follow Windows">Dunkel, hell oder wie Windows</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Restores your tabs on the next start">Stellt deine Tabs beim nächsten Start wieder her</span></li>
+        </ul>
+        <div class="swatches" role="group" aria-label="Akzentfarbe ausprobieren" data-en-aria="Try an accent colour">
+          <span data-en="Try it:">Ausprobieren:</span>
+          <button class="on" style="--c:#ff4d2e" data-shot="desktop-start" aria-label="Signalrot" data-en-aria="Signal red"></button>
+          <button style="--c:#8b5cf6" data-shot="desktop-violet" aria-label="Violett mit Aurora" data-en-aria="Violet with aurora"></button>
+        </div>
+      </div>
+      <div class="shot reveal"><img id="themeShot" src="img/desktop-start.webp" width="1600" height="1000" loading="lazy" alt="Startseite von Lumen" data-en-alt="Lumen start page"></div>
+    </div>
+  </section>
+
+  <section id="player">
+    <div class="wrap spot rev">
+      <div class="txt reveal">
+        <span class="kicker">Lumen Player</span>
+        <h2 data-en="YouTube on the Lumen stage.">YouTube auf der Lumen-Bühne.</h2>
+        <p data-en="On any YouTube page, click “Play in Lumen” in the address bar – or right-click a link. The video moves to a calm, dark stage with controls that stay out of your way.">Auf jeder YouTube-Seite „In Lumen abspielen“ in der Adresszeile klicken – oder per Rechtsklick auf einen Link. Das Video wandert auf eine ruhige, dunkle Bühne mit einer Steuerung, die nicht stört.</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Queue, playlists, history and resume where you left off">Warteschlange, Playlists, Verlauf und Weiterschauen</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="A-B loop, speed, subtitles, brightness and contrast">A-B-Schleife, Tempo, Untertitel, Helligkeit und Kontrast</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Ambient light, theater mode and keyboard shortcuts">Ambiente-Licht, Kinomodus und Tastenkürzel</span></li>
+        </ul>
+      </div>
+      <div class="shot reveal"><img src="img/player.webp" width="1600" height="956" loading="lazy" alt="Lumen Player für YouTube mit Bühne und Playlist" data-en-alt="Lumen Player for YouTube with stage and playlist"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap spot">
+      <div class="txt reveal">
+        <span class="kicker" data-en="Passwords">Passwörter</span>
+        <h2 data-en="Sign in once.<br>Lumen remembers.">Einmal anmelden.<br>Lumen merkt es sich.</h2>
+        <p data-en="After you sign in, Lumen asks whether to save the password – just like you know it from Chrome. Next time it suggests your account as soon as you tap the sign-in field.">Nach der Anmeldung fragt Lumen, ob es das Passwort speichern soll – so, wie du es von Chrome kennst. Beim nächsten Mal schlägt es dein Konto vor, sobald du ins Anmeldefeld tippst.</p>
+        <ul class="ticks">
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Encrypted with Windows, never uploaded">Mit Windows verschlüsselt, nie hochgeladen</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="Fills in only on the site it belongs to">Füllt nur auf der Website aus, zu der es gehört</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span data-en="View, copy and delete in the password list">Anzeigen, kopieren und löschen in der Passwort-Liste</span></li>
+        </ul>
+      </div>
+      <div class="shot reveal"><img src="img/desktop-password.webp" width="1020" height="690" loading="lazy" alt="Frage „Passwort speichern?“ mit den Knöpfen Nie, Nicht jetzt und Speichern" data-en-alt="“Save password?” prompt with Never, Not now and Save"></div>
+    </div>
+  </section>
+
+  <section id="android">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">Android</span>
+        <h2 data-en="Lumen in your pocket.">Lumen für die Hosentasche.</h2>
+        <p data-en="Tabs, start page with news, search suggestions, bookmarks, PDFs and the Lumen Player – and on request your default browser.">Tabs, Startseite mit News, Suchvorschläge, Lesezeichen, PDFs und der Lumen Player – und auf Wunsch dein Standardbrowser.</p>
+      </div>
+      <div class="phones reveal">
+        <div class="phone"><img src="img/android-search.webp" width="720" height="1548" loading="lazy" alt="Suche mit Vorschlägen auf Android" data-en-alt="Search with suggestions on Android"></div>
+        <div class="phone"><img src="img/android-start.webp" width="720" height="1548" loading="lazy" alt="Startseite auf Android" data-en-alt="Start page on Android"></div>
+        <div class="phone"><img src="img/android-menu.webp" width="720" height="1548" loading="lazy" alt="Menü auf Android" data-en-alt="Menu on Android"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker">Download</span>
+        <h2 data-en="Get Lumen.">Hol dir Lumen.</h2>
+        <p data-en="Lumen is built on your own computer from the source code – the build script does everything for you.">Lumen wird aus dem Quellcode auf deinem Computer gebaut – das Build-Skript erledigt alles für dich.</p>
+      </div>
+      <div class="dl">
+        <div class="dlc reveal">
+          <h3><svg class="i"><use href="#i-windows"/></svg>Windows</h3>
+          <ol>
+            <li data-en="Install <b>Node.js LTS</b> from nodejs.org">Installiere <b>Node.js LTS</b> von nodejs.org</li>
+            <li data-en="Download the source code and unzip it">Lade den Quellcode herunter und entpacke ihn</li>
+            <li data-en="Double-click <code>build.bat</code> – you get an installer and a portable app">Doppelklicke <code>build.bat</code> – du bekommst einen Installer und eine portable App</li>
+          </ol>
+          <div class="row">
+            <a class="btn pri" href="https://github.com/schmavis777-hue/Lumen-Browser/archive/refs/heads/main.zip"><svg class="i"><use href="#i-download"/></svg><span class="stack"><span data-en="Download source code">Quellcode herunterladen</span><small>ZIP · Windows 10/11</small></span></a>
+          </div>
+          <p class="note" data-en="Just want to try it? Run <code>start.bat</code> instead of building.">Nur ausprobieren? Statt zu bauen einfach <code>start.bat</code> starten.</p>
+        </div>
+        <div class="dlc reveal">
+          <h3><svg class="i"><use href="#i-phone"/></svg>Android</h3>
+          <ol>
+            <li data-en="Download <b>Lumen-Browser.apk</b> from the latest release">Lade <b>Lumen-Browser.apk</b> aus dem neuesten Release</li>
+            <li data-en="Open it on your phone and allow installing from this source once">Öffne sie auf dem Handy und erlaube einmalig die Installation aus dieser Quelle</li>
+            <li data-en="In Lumen: Menu → Settings → <b>Set as default browser</b>">In Lumen: Menü → Einstellungen → <b>Als Standardbrowser festlegen</b></li>
+          </ol>
+          <div class="row">
+            <a class="btn pri" href="https://github.com/schmavis777-hue/Lumen-Browser/releases/latest"><svg class="i"><use href="#i-download"/></svg><span class="stack"><span data-en="Download APK">APK herunterladen</span><small data-en="Android 10 or newer">Android 10 oder neuer</small></span></a>
+          </div>
+          <p class="note" data-en="Or build it yourself with <code>build-apk.bat</code> from the source code.">Oder selbst bauen mit <code>build-apk.bat</code> aus dem Quellcode.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="sec-head reveal"><span class="kicker" data-en="FAQ">Fragen</span><h2 data-en="Good to know.">Gut zu wissen.</h2></div>
+      <div class="faq">
+        <details class="reveal"><summary data-en="Is Lumen free?">Ist Lumen kostenlos?</summary><p data-en="Yes. The complete source code is on GitHub, and you build Lumen on your own computer.">Ja. Der komplette Quellcode liegt auf GitHub, und du baust Lumen auf deinem eigenen Computer.</p></details>
+        <details class="reveal"><summary data-en="Where are my passwords stored?">Wo liegen meine Passwörter?</summary><p data-en="Only on your computer, encrypted with Windows’ own encryption. Lumen doesn’t send them anywhere and fills them in only on the site they belong to.">Nur auf deinem Computer, verschlüsselt mit der Verschlüsselung von Windows. Lumen schickt sie nirgendwohin und füllt sie nur auf der Website aus, zu der sie gehören.</p></details>
+        <details class="reveal"><summary data-en="Which Chrome extensions work?">Welche Chrome-Erweiterungen laufen?</summary><p data-en="Many – for example ad blockers like uBlock Origin Lite, translators or Dark Reader. Extensions that depend heavily on Chrome’s own tabs, bookmarks or account features may only work partly.">Viele – zum Beispiel Werbeblocker wie uBlock Origin Lite, Übersetzer oder Dark Reader. Erweiterungen, die stark auf Chrome-eigene Tabs, Lesezeichen oder Kontofunktionen angewiesen sind, laufen teilweise nicht.</p></details>
+        <details class="reveal"><summary data-en="Can Lumen be my default browser?">Kann Lumen mein Standardbrowser sein?</summary><p data-en="Yes, on Windows and Android. In Lumen open Settings → Default apps; Lumen takes you to the right place in Windows or Android, where you confirm the choice.">Ja, unter Windows und Android. In Lumen unter Einstellungen → Standard-Apps; Lumen bringt dich an die richtige Stelle in Windows oder Android, wo du die Wahl bestätigst.</p></details>
+        <details class="reveal"><summary data-en="Why do some YouTube videos not play in the Lumen Player?">Warum laufen manche YouTube-Videos nicht im Lumen Player?</summary><p data-en="Some uploaders don’t allow their videos to be embedded. Lumen then offers to open the video directly on YouTube.">Manche Uploader erlauben das Einbetten ihrer Videos nicht. Lumen bietet dann an, das Video direkt auf YouTube zu öffnen.</p></details>
+        <details class="reveal"><summary data-en="Does the Android app have everything?">Kann die Android-App alles?</summary><p data-en="Almost: tabs, news, bookmarks, history, downloads, PDFs and the Lumen Player are there. Chrome extensions and the password manager are Windows-only – on Android your phone’s autofill service takes care of passwords.">Fast: Tabs, News, Lesezeichen, Verlauf, Downloads, PDFs und der Lumen Player sind dabei. Chrome-Erweiterungen und den Passwort-Manager gibt es nur unter Windows – auf Android übernimmt der Autofill-Dienst deines Handys die Passwörter.</p></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Lumen Browser"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#ff4d2e"/><path d="M13 10.5v11l9-5.5z" fill="#1c0904"/></svg>Lumen Browser</a>
+    <span class="sp"></span>
+    <a href="https://github.com/schmavis777-hue/Lumen-Browser" rel="noopener">GitHub</a>
+    <a href="#download">Download</a>
+    <span data-en="Screenshots show demo content.">Screenshots mit Demo-Inhalten.</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // Ring der Linse
+  let s = '';
+  for (let i = 0; i < 24; i++) s += `<line x1="120" y1="10" x2="120" y2="22" opacity=".9" transform="rotate(${i * 15} 120 120)"/><line x1="120" y1="10" x2="120" y2="16" opacity=".5" transform="rotate(${i * 15 + 7.5} 120 120)"/>`;
+  document.getElementById('ring').innerHTML = s;
+
+  // Sprache
+  const de = new Map();
+  function setLang(l) {
+    document.documentElement.lang = l;
+    document.querySelectorAll('[data-en]').forEach((el) => {
+      if (!de.has(el)) de.set(el, el.innerHTML);
+      el.innerHTML = l === 'en' ? el.dataset.en : de.get(el);
+    });
+    document.querySelectorAll('[data-en-alt]').forEach((el) => {
+      if (!el.dataset.deAlt) el.dataset.deAlt = el.alt;
+      el.alt = l === 'en' ? el.dataset.enAlt : el.dataset.deAlt;
+    });
+    document.querySelectorAll('[data-en-aria]').forEach((el) => {
+      if (!el.dataset.deAria) el.dataset.deAria = el.getAttribute('aria-label');
+      el.setAttribute('aria-label', l === 'en' ? el.dataset.enAria : el.dataset.deAria);
+    });
+    document.querySelectorAll('[data-en-src]').forEach((el) => {
+      if (!el.dataset.deSrc) el.dataset.deSrc = el.getAttribute('src');
+      el.src = l === 'en' ? el.dataset.enSrc : el.dataset.deSrc;
+    });
+    document.title = l === 'en' ? 'Lumen Browser – Your browser. Your stage.' : 'Lumen Browser – Dein Browser. Deine Bühne.';
+    document.querySelectorAll('.lang button').forEach((b) => b.classList.toggle('on', b.dataset.lang === l));
+    try { localStorage.setItem('lumen-site-lang', l); } catch (e) { /* egal */ }
+  }
+  document.querySelector('.lang').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLang(b.dataset.lang); });
+  let start = 'de';
+  try { start = localStorage.getItem('lumen-site-lang') || ((navigator.language || 'de').toLowerCase().startsWith('de') ? 'de' : 'en'); } catch (e) { /* egal */ }
+  if (start === 'en') setLang('en');
+
+  // Akzentfarbe ausprobieren
+  document.querySelector('.swatches').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-shot]');
+    if (!b) return;
+    document.querySelectorAll('.swatches button').forEach((x) => x.classList.toggle('on', x === b));
+    document.getElementById('themeShot').src = 'img/' + b.dataset.shot + '.webp';
+  });
+
+  // Navigation und sanftes Einblenden
+  const nav = document.getElementById('nav');
+  addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 10), { passive: true });
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+  }, { threshold: 0.12 }) : null;
+  document.querySelectorAll('.reveal').forEach((el) => (io ? io.observe(el) : el.classList.add('in')));
+})();
+</script>
+</body>
+</html>

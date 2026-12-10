@@ -95,13 +95,23 @@ jobs:
           echo "---- Was audit fix geändert hat ----"
           diff package.json.orig package.json || true
           npm ls electron electron-chrome-extensions electron-chrome-web-store @ghostery/adblocker-electron --depth=0 || true
-      - name: Lumen unter Windows testen
+      - name: App bauen wie build.bat (electron-builder, ohne Installer)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win dir -c.win.signAndEditExecutable=false 2>&1 | tail -15
+          ls dist
+      - name: Gebaute App unter Windows testen
         run: |
           set +e
-          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win1.json" timeout 360 npx electron . 2>&1 | grep -E "selftest\]|\[ext\]|Error" | tail -60
+          EXE=$(ls dist/win-unpacked/*.exe | head -1)
+          echo "EXE: $EXE"
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win1.json" timeout 360 "$EXE" 2>&1 | grep -E "selftest\]|\[ext\]|Error" | tail -60
           code=${PIPESTATUS[0]}
-          echo "==== Echte Websites unter Windows ===="
-          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win2.json" LUMEN_SELFTEST_PHASE=sites timeout 400 npx electron . 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|Error" | tail -40
+          cat win1.json 2>/dev/null | head -c 3000
+          echo "==== Echte Websites unter Windows (gebaute App) ===="
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win2.json" LUMEN_SELFTEST_PHASE=sites timeout 400 "$EXE" 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|Error" | tail -40
           code2=${PIPESTATUS[0]}
+          cat win2.json 2>/dev/null | head -c 4000
           [ $code -eq 0 ] && [ $code2 -eq 0 ]
 

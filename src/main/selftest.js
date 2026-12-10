@@ -34,7 +34,7 @@ function writeFixture(dir, port) {
 fetch('http://127.0.0.1:${port}/report?k=diagPage&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, keys: Object.keys(chrome) })));`);
   fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.lumenCs = '1';`);
   fs.writeFileSync(path.join(dir, 'bg.js'), `
-fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
+fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ lumenPre: typeof globalThis.lumenPre, windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
 const R = (k, v) => fetch('http://127.0.0.1:${port}/report?k=' + k + '&v=' + encodeURIComponent(JSON.stringify(v))).catch(() => {});
 async function t(k, fn) { try { R(k, { ok: true, v: await fn() }); } catch (e) { R(k, { ok: false, e: String(e && e.message || e) }); } }
 chrome.runtime.onInstalled.addListener(() => {
@@ -122,6 +122,23 @@ async function run({ getWin, browseSes, ext, adblock }) {
 
     // 1) Test-Erweiterung laden
     const dir = path.join(os.tmpdir(), 'lumen-selftest-ext-' + Date.now());
+    // Experiment: eigenes Service-Worker-Preload
+    const pre = path.join(os.tmpdir(), 'lumen-sw-pre-' + Date.now() + '.js');
+    fs.writeFileSync(pre, `const { contextBridge, ipcRenderer } = require('electron');
+try { ipcRenderer.send('lumen-pre', String(process.type), typeof location, typeof contextBridge.executeInMainWorld); } catch (e) {}
+try { contextBridge.exposeInMainWorld('lumenPre', { t: String(process.type) }); } catch (e) { try { ipcRenderer.send('lumen-pre-err', String(e)); } catch (_) {} }`);
+    diag.swStatus = [];
+    try { browseSes.registerPreloadScript({ type: 'service-worker', filePath: pre }); } catch (e) { diag.preErr = String(e); }
+    browseSes.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
+      let sw = null; try { sw = browseSes.serviceWorkers.getWorkerFromVersionID(versionId); } catch (_) { /* egal */ }
+      diag.swStatus.push(versionId + ':' + runningStatus + ':' + (sw ? sw.scope : 'none'));
+      if (sw && runningStatus === 'starting' && !sw.__lumen) {
+        sw.__lumen = true;
+        sw.ipc.on('lumen-pre', (_e, ...a) => { diag.preMsg = a; });
+        sw.ipc.on('lumen-pre-err', (_e, ...a) => { diag.preErrMsg = a; });
+        sw.ipc.on('crx-add-listener', (_e, ...a) => { (diag.crxListeners = diag.crxListeners || []).push(a.join(' ')); });
+      }
+    });
     writeFixture(dir, port);
     const x = await ext.loadUnpacked(dir).catch((e) => ({ error: String(e) }));
     ok('loadUnpacked', x && x.id, x);
@@ -162,6 +179,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
     console.log('[selftest] diagWorker', JSON.stringify(reports.diagWorker || null));
     console.log('[selftest] diagPage', JSON.stringify(reports.diagPage || null));
     console.log('[selftest] swLog', JSON.stringify(swLog.slice(0, 30)));
+    console.log('[selftest] diag2', JSON.stringify(diag));
     const rep = (k) => reports[k] || { ok: false, e: 'keine Meldung' };
     ok('api.contextMenus', rep('contextMenus').ok, rep('contextMenus'));
     ok('api.storage', rep('storage').ok && rep('storage').v === true, rep('storage'));

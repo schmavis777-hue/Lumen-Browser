@@ -23,7 +23,7 @@ function writeFixture(dir, port) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
     manifest_version: 3, name: 'Lumen Selftest', version: '1.0',
-    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation'],
+    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation', 'downloads'],
     host_permissions: ['<all_urls>'],
     background: { service_worker: 'bg.js' },
     action: { default_title: 'Selftest', default_popup: 'popup.html' },
@@ -55,6 +55,15 @@ chrome.runtime.onMessage.addListener((m) => {
       return r[0].result;
     });
     await t('cookies', async () => (await chrome.cookies.getAll({ url: 'http://127.0.0.1:${port}/' })).length >= 0);
+    await t('downloads', async () => {
+      const id = await chrome.downloads.download({ url: 'http://127.0.0.1:${port}/file.txt', filename: 'lumen-selftest/test.txt', conflictAction: 'overwrite' });
+      const done = await new Promise((res) => {
+        const to = setTimeout(() => res('timeout'), 15000);
+        chrome.downloads.onChanged.addListener((d) => { if (d.id === id && d.state && d.state.current !== 'in_progress') { clearTimeout(to); res(d.state.current); } });
+      });
+      const [it] = await chrome.downloads.search({ id });
+      return { id, done, filename: it && it.filename, bytes: it && it.bytesReceived };
+    });
     R('done', true);
   })();
 });
@@ -76,6 +85,17 @@ async function run({ getWin, browseSes, ext, adblock }) {
       rs.writeHead(200, { 'access-control-allow-origin': '*' }); rs.end('ok'); return;
     }
     rs.writeHead(200, { 'content-type': 'text/html' });
+    if (u.pathname === '/file.txt') { rs.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="file.txt"' }); rs.end('Lumen Download-Test'); return; }
+    if (u.pathname === '/clip.mp4') {
+      const size = 2 * 1024 * 1024;
+      rs.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'accept-ranges': 'bytes' });
+      rs.end(Buffer.alloc(size)); return;
+    }
+    if (u.pathname === '/video') {
+      rs.end(`<!doctype html><title>Video-Test</title><h1>Video</h1><video src="/clip.mp4" controls autoplay muted width="480"></video>
+        <script>fetch('/clip.mp4').catch(()=>{});</script>`);
+      return;
+    }
     if (u.pathname === '/ads') {
       rs.end(`<!doctype html><title>Ads</title><h1>Werbung</h1>
         <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
@@ -193,6 +213,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
     ok('api.tabs.create', rep('tabsCreate').ok, rep('tabsCreate'));
     ok('api.scripting', rep('scripting').ok && /Selftest/.test(rep('scripting').v || ''), rep('scripting'));
     ok('api.cookies', rep('cookies').ok, rep('cookies'));
+    ok('api.downloads', rep('downloads').ok && rep('downloads').v && rep('downloads').v.done === 'complete' && fs.existsSync(rep('downloads').v.filename || '/nix'), rep('downloads'));
     const createdInUi = await until(() => ui(`[...document.querySelectorAll('.tab')].some((t) => /created/.test(t.textContent))`), 8000);
     ok('tabsCreateShowsInLumen', !!createdInUi);
 
@@ -222,6 +243,27 @@ async function run({ getWin, browseSes, ext, adblock }) {
     ok('storeInstall', dr && dr.id, dr && (dr.error || dr.name));
     const loaded = browseSes.extensions.getAllExtensions().map((e) => e.name);
     ok('storeLoaded', loaded.some((n) => /dark/i.test(n)), loaded);
+
+    // 8b) Video DownloadHelper: erkennt es ein Video?
+    const vdhId = 'lmjnegcaeklhafolokijcfjliaokphfk';
+    const vdhLog = [];
+    browseSes.serviceWorkers.on('console-message', (_e, m) => { if (String(m.sourceUrl || '').includes(vdhId)) vdhLog.push(`${m.level} ${String(m.message).slice(0, 200)}`); });
+    const vdh = await ext.installFromStore(vdhId).catch((e) => ({ error: String(e && e.message || e) }));
+    ok('vdh.install', vdh && vdh.id, vdh && (vdh.error || `${vdh.name} ${vdh.version} MV${vdh.mv}`));
+    if (vdh && vdh.id) {
+      await sleep(4000);
+      const videoUrl = `http://video.lumen-test.com:${port}/video`;
+      win.webContents.send('tab:open', { url: videoUrl, active: true });
+      await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(videoUrl) && !w.isLoading()), 20000);
+      const badge = await until(() => ui(`(() => {
+        const l = document.querySelector('#extActions'); if (!l || !l.shadowRoot) return null;
+        const a = [...l.shadowRoot.querySelectorAll('.action')].find((x) => x.id === '${vdhId}' || /download ?helper/i.test(x.title || ''));
+        if (!a) return null; const b = a.shadowRoot ? a.shadowRoot.querySelector('.badge') : a.querySelector('.badge');
+        return b && b.textContent ? b.textContent : null; })()`), 20000);
+      ok('vdh.detectsVideo', !!badge, { badge, log: vdhLog.slice(-15) });
+      const titles = await ui(`[...document.querySelector('#extActions').shadowRoot.querySelectorAll('.action')].map((x) => (x.id || '') + ':' + (x.title || ''))`).catch(() => null);
+      console.log('[selftest] vdh actions', JSON.stringify(titles));
+    }
 
     // 9) Werbeblocker
     const ready = await until(() => adblock.state().status === 'ready' || adblock.state().status === 'error', 90000);

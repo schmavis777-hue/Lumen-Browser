@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { dialog, ipcMain, webContents: WC } = require('electron');
+const { app, dialog, ipcMain, shell, webContents: WC } = require('electron');
 // Muss vor app.ready geladen werden (registriert das crx://-Schema für die Toolbar-Icons)
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const cws = require('electron-chrome-web-store');
@@ -56,12 +56,102 @@ function lifecycleMenus(id, list) {
   data().extState[id].menus = list.slice(0, 200);
   store.save();
 }
+// ---------- chrome.downloads ----------
+const dls = new Map(); // id → { item, ext, start }
+const pendingDl = [];
+let dlSeq = 0;
+const hasPerm = (id, perm) => { try { return [].concat((api().getExtension(id) || {}).manifest.permissions || []).includes(perm); } catch (_) { return false; } };
+function dlInfo(id) {
+  const d = dls.get(id);
+  if (!d) return null;
+  const it = d.item;
+  let state = 'in_progress';
+  try { state = it.getState() === 'completed' ? 'complete' : it.getState() === 'progressing' ? 'in_progress' : 'interrupted'; } catch (_) { /* weg */ }
+  const savePath = (() => { try { return it.getSavePath(); } catch (_) { return ''; } })();
+  return {
+    id, url: d.url, finalUrl: (() => { try { return it.getURL(); } catch (_) { return d.url; } })(), referrer: '',
+    filename: savePath, incognito: false, danger: 'safe', mime: (() => { try { return it.getMimeType(); } catch (_) { return ''; } })(),
+    startTime: new Date(d.start).toISOString(), endTime: state === 'complete' ? new Date().toISOString() : undefined,
+    state, paused: (() => { try { return it.isPaused(); } catch (_) { return false; } })(), canResume: (() => { try { return it.canResume(); } catch (_) { return false; } })(),
+    error: state === 'interrupted' ? (d.cancelled ? 'USER_CANCELED' : 'NETWORK_FAILED') : undefined,
+    bytesReceived: (() => { try { return it.getReceivedBytes(); } catch (_) { return 0; } })(),
+    totalBytes: (() => { try { return it.getTotalBytes(); } catch (_) { return -1; } })(),
+    fileSize: (() => { try { return it.getTotalBytes(); } catch (_) { return -1; } })(),
+    exists: state === 'complete' ? fs.existsSync(savePath) : true, byExtensionId: d.ext
+  };
+}
+function safeName(name) {
+  return String(name || '').split(/[\\/]+/).map((x) => x.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/^\.+$/, '_')).filter(Boolean).join(path.sep);
+}
+function onWillDownload(_e, item) {
+  const chain = (() => { try { return item.getURLChain(); } catch (_) { return [item.getURL()]; } })();
+  const i = pendingDl.findIndex((p) => chain.includes(p.url) || p.url === item.getURL());
+  if (i < 0) return;
+  const p = pendingDl.splice(i, 1)[0];
+  if (p.filename && !p.saveAs) {
+    const target = path.join(app.getPath('downloads'), safeName(p.filename));
+    try { fs.mkdirSync(path.dirname(target), { recursive: true }); } catch (_) { /* egal */ }
+    let final = target;
+    if (p.conflictAction !== 'overwrite') {
+      const ext = path.extname(target), stem = target.slice(0, target.length - ext.length);
+      for (let n = 1; fs.existsSync(final) && n < 1000; n++) final = `${stem} (${n})${ext}`;
+    }
+    item.setSavePath(final);
+  }
+  const id = ++dlSeq;
+  dls.set(id, { item, ext: p.ext, url: p.url, start: Date.now() });
+  clearTimeout(p.timer);
+  p.resolve(id);
+}
+async function dlOp(extId, op, arg) {
+  if (!hasPerm(extId, 'downloads')) throw new Error('Permission "downloads" fehlt');
+  const ids = (q) => {
+    q = q || {};
+    let list = [...dls.keys()].filter((id) => dls.get(id).ext === extId);
+    if (typeof q.id === 'number') list = list.filter((x) => x === q.id);
+    if (Array.isArray(q.idList)) list = list.filter((x) => q.idList.includes(x));
+    if (q.state) list = list.filter((x) => (dlInfo(x) || {}).state === q.state);
+    if (q.url) list = list.filter((x) => dls.get(x).url === q.url);
+    if (q.limit) list = list.slice(-q.limit);
+    return list;
+  };
+  const item = (id) => { const d = dls.get(id); if (!d || d.ext !== extId) throw new Error('Unbekannter Download'); return d; };
+  switch (op) {
+    case 'download': {
+      const o = arg || {};
+      if (!o.url || !/^(https?|data|file):/i.test(o.url)) throw new Error('Ungültige URL');
+      return new Promise((resolve, reject) => {
+        const p = { url: o.url, filename: o.filename, saveAs: !!o.saveAs, conflictAction: o.conflictAction, ext: extId, resolve };
+        p.timer = setTimeout(() => { const i = pendingDl.indexOf(p); if (i >= 0) pendingDl.splice(i, 1); reject(new Error('Download startete nicht')); }, 30000);
+        pendingDl.push(p);
+        const headers = {};
+        (o.headers || []).forEach((h) => { if (h && h.name) headers[h.name] = h.value; });
+        try { ses.downloadURL(o.url, Object.keys(headers).length ? { headers } : undefined); } catch (err) { clearTimeout(p.timer); pendingDl.splice(pendingDl.indexOf(p), 1); reject(err); }
+      });
+    }
+    case 'search': return ids(arg).map(dlInfo).filter(Boolean);
+    case 'pause': item(arg).item.pause(); return undefined;
+    case 'resume': item(arg).item.resume(); return undefined;
+    case 'cancel': { const d = item(arg); d.cancelled = true; d.item.cancel(); return undefined; }
+    case 'open': shell.openPath(item(arg).item.getSavePath()); return undefined;
+    case 'show': shell.showItemInFolder(item(arg).item.getSavePath()); return undefined;
+    case 'showDefaultFolder': shell.openPath(app.getPath('downloads')); return undefined;
+    case 'removeFile': { const f = item(arg).item.getSavePath(); fs.rmSync(f, { force: true }); return undefined; }
+    case 'erase': { const l = ids(arg); l.forEach((x) => dls.delete(x)); return l; }
+    case 'getFileIcon': { try { const f = item(arg).item.getSavePath(); return (await app.getFileIcon(f)).toDataURL(); } catch (_) { return undefined; } }
+    case 'acceptDanger': return undefined;
+    default: throw new Error('Nicht unterstützt: downloads.' + op);
+  }
+}
+
 const hookedWorkers = new WeakSet();
 function setupLifecycle() {
   // MV2-Hintergrundseiten (Frames) melden sich über ipcMain, Service Worker über ihr eigenes ipc
   const fromExt = (wc, id) => { try { return wc.session === ses && new URL(wc.getURL()).hostname === id; } catch (_) { return false; } };
   ipcMain.handle('lumen-ext:start', (e, id, version) => (fromExt(e.sender, id) ? lifecycleStart(id, version) : null));
   ipcMain.on('lumen-ext:menus', (e, id, list) => { if (fromExt(e.sender, id)) lifecycleMenus(id, list); });
+  ipcMain.handle('lumen-ext:dl', (e, id, op, arg) => { if (!fromExt(e.sender, id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
+  ses.on('will-download', onWillDownload);
   ses.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
     if (runningStatus !== 'starting') return;
     let sw = null;
@@ -71,6 +161,7 @@ function setupLifecycle() {
     const own = (id) => { try { return new URL(sw.scope).hostname === id; } catch (_) { return false; } };
     sw.ipc.handle('lumen-ext:start', (_e, id, version) => (own(id) ? lifecycleStart(id, version) : null));
     sw.ipc.on('lumen-ext:menus', (_e, id, list) => { if (own(id)) lifecycleMenus(id, list); });
+    sw.ipc.handle('lumen-ext:dl', (_e, id, op, arg) => { if (!own(id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
   });
   const pre = path.join(__dirname, 'ext-preload.js');
   ses.registerPreloadScript({ id: 'lumen-ext-sw', type: 'service-worker', filePath: pre });

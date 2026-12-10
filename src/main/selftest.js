@@ -222,8 +222,9 @@ try { contextBridge.exposeInMainWorld('lumenPre', { t: String(process.type) }); 
     // 9) Werbeblocker
     const ready = await until(() => adblock.state().status === 'ready' || adblock.state().status === 'error', 90000);
     ok('adblockReady', adblock.state().status === 'ready', adblock.state());
-    win.webContents.send('tab:open', { url: base + '/ads', active: true });
-    const adPage = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(base + '/ads') && !w.isLoading()), 20000);
+    const adsUrl = `http://ads.lumen-test.com:${port}/ads`;
+    win.webContents.send('tab:open', { url: adsUrl, active: true });
+    const adPage = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(adsUrl) && !w.isLoading()), 20000);
     await sleep(2500);
     const blocked = adPage ? adblock.count(adPage.id) : 0;
     ok('adblockBlocks', blocked > 0, blocked);

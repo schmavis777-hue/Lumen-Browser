@@ -25,6 +25,8 @@ const PLAT = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
   : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64';
 const UA = `Mozilla/5.0 (${PLAT}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 app.userAgentFallback = UA;
+// Nur für den automatischen Selbsttest: Test-Domain auf den lokalen Test-Server umleiten
+if (process.env.LUMEN_SELFTEST) app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.lumen-test.com 127.0.0.1');
 
 // ---------- Google-Anmeldung ----------
 // Google sperrt Anmeldungen in eingebetteten Chromium-Browsern (Electron) mit "Browser nicht sicher".

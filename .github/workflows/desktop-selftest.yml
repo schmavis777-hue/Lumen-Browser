@@ -29,13 +29,18 @@ jobs:
           sudo apt-get install -y -qq libasound2t64 > /dev/null || sudo apt-get install -y -qq libasound2 > /dev/null
       - name: npm install
         run: npm install --no-audit --no-fund
+      - name: Chromium-Sandbox aktivieren (wie unter Windows)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - name: Lumen starten und testen
         env:
           LUMEN_SELFTEST: ${{ github.workspace }}/selftest.json
           ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
         run: |
           set +e
-          timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --no-sandbox --disable-gpu 2>&1 | grep -v -E "dbus|Fontconfig|libva|viz_main|gpu_init|ERROR:bus" | tail -150
+          timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -v -E "dbus|Fontconfig|libva|viz_main|gpu_init|ERROR:bus" | tail -150
           code=${PIPESTATUS[0]}
           echo "---- Ergebnis ----"
           cat selftest.json || echo "keine Ergebnisdatei"

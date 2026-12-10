@@ -29,6 +29,7 @@ globalThis.fetch = function lumenFetch(input, init) {
 };
 const cws = require('electron-chrome-web-store');
 const store = require('./store');
+const hub = require('./webrequest');
 
 let ses = null;
 let dir = null;
@@ -169,6 +170,82 @@ async function dlOp(extId, op, arg) {
   }
 }
 
+// ---------- chrome.webRequest (Beobachter) ----------
+// Lumen reicht die Netzwerk-Ereignisse selbst an Erweiterungen weiter (Electron tut es nicht, sobald die
+// App eigene Netzwerk-Filter hat; electron-chrome-extensions ersetzt onHeadersReceived sogar durch ein
+// Ereignis, das nie feuert). Blockieren durch Erweiterungen ist nicht möglich, Beobachten schon –
+// das reicht z. B. Video DownloadHelper, um Videos zu erkennen.
+const wrSubs = new Map(); // key → { ext, events:Set, kind:'sw'|'wc', versionId, scope, wcId, queue, starting }
+const swStatus = new Map(); // versionId → runningStatus
+const WR_TYPE = { mainFrame: 'main_frame', subFrame: 'sub_frame', stylesheet: 'stylesheet', script: 'script', image: 'image', font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media', webSocket: 'websocket', other: 'other' };
+function headerArr(h) {
+  const out = [];
+  for (const [name, v] of Object.entries(h || {})) for (const value of [].concat(v)) out.push({ name, value: String(value) });
+  return out;
+}
+function toChromeDetails(d) {
+  let frameId = 0;
+  let parentFrameId = -1;
+  if (d.resourceType !== 'mainFrame') {
+    try {
+      const f = d.frame;
+      if (f && f.parent) { frameId = f.frameTreeNodeId; parentFrameId = f.parent.parent ? f.parent.frameTreeNodeId : 0; }
+    } catch (_) { /* Frame weg */ }
+  }
+  const o = {
+    requestId: String(d.id), url: d.url, method: d.method, frameId, parentFrameId,
+    tabId: typeof d.webContentsId === 'number' ? d.webContentsId : -1,
+    type: WR_TYPE[d.resourceType] || 'other', timeStamp: d.timestamp || Date.now(),
+    frameType: frameId === 0 ? 'outermost_frame' : 'sub_frame', documentLifecycle: 'active'
+  };
+  if (d.referrer) { try { o.initiator = new URL(d.referrer).origin; } catch (_) { /* egal */ } }
+  if (d.statusCode) { o.statusCode = d.statusCode; o.statusLine = d.statusLine || ''; }
+  if (d.ip) o.ip = d.ip;
+  if (typeof d.fromCache === 'boolean') o.fromCache = d.fromCache;
+  if (d.redirectURL) o.redirectUrl = d.redirectURL;
+  if (d.error) o.error = d.error;
+  if (d.responseHeaders) o.responseHeaders = headerArr(d.responseHeaders);
+  if (d.requestHeaders) o.requestHeaders = headerArr(d.requestHeaders);
+  return o;
+}
+function wrSubscribe(key, info, events) {
+  const old = wrSubs.get(key);
+  const sub = old || { queue: [], starting: null };
+  Object.assign(sub, info, { events: new Set(Array.isArray(events) ? events : []) });
+  if (!sub.events.size) { wrSubs.delete(key); return; }
+  wrSubs.set(key, sub);
+}
+function wrDeliver(sub, event, det) {
+  if (sub.kind === 'wc') {
+    const wc = WC.fromId(sub.wcId);
+    if (!wc || wc.isDestroyed()) { wrSubs.delete(sub.key); return; }
+    wc.send('lumen-ext:wr', event, det);
+    return;
+  }
+  if (swStatus.get(sub.versionId) === 'running') {
+    try { const sw = ses.serviceWorkers.getWorkerFromVersionID(sub.versionId); if (sw) { sw.send('lumen-ext:wr', event, det); return; } } catch (_) { /* neu starten */ }
+  }
+  // Service Worker schläft: wecken (wie Chrome) und die Ereignisse nachliefern
+  if (sub.queue.length < 300) sub.queue.push([event, det]);
+  if (sub.starting) return;
+  sub.starting = ses.serviceWorkers.startWorkerForScope(sub.scope).then((sw) => {
+    sub.versionId = sw.versionId;
+    const q = sub.queue.splice(0);
+    q.forEach(([e, x]) => sw.send('lumen-ext:wr', e, x));
+  }).catch(() => { sub.queue.length = 0; }).finally(() => { sub.starting = null; });
+}
+hub.observe((event, d) => {
+  if (!wrSubs.size || !ses) return;
+  if (/^(chrome-extension|devtools|chrome):/.test(d.url)) return;
+  let det = null;
+  for (const sub of wrSubs.values()) {
+    if (!sub.events.has(event)) continue;
+    if (d.referrer && d.referrer.startsWith('chrome-extension://') && !d.referrer.startsWith(`chrome-extension://${sub.ext}/`)) continue;
+    if (!det) det = toChromeDetails(d);
+    try { wrDeliver(sub, event, det); } catch (err) { console.error('[ext] webRequest', err); }
+  }
+});
+
 const hookedWorkers = new WeakSet();
 function setupLifecycle() {
   // MV2-Hintergrundseiten (Frames) melden sich über ipcMain, Service Worker über ihr eigenes ipc
@@ -176,8 +253,15 @@ function setupLifecycle() {
   ipcMain.handle('lumen-ext:start', (e, id, version) => (fromExt(e.sender, id) ? lifecycleStart(id, version) : null));
   ipcMain.on('lumen-ext:menus', (e, id, list) => { if (fromExt(e.sender, id)) lifecycleMenus(id, list); });
   ipcMain.handle('lumen-ext:dl', (e, id, op, arg) => { if (!fromExt(e.sender, id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
+  ipcMain.on('lumen-ext:wr-sub', (e, id, events) => {
+    if (!fromExt(e.sender, id) || !hasPerm(id, 'webRequest')) return;
+    const key = `${id}|wc|${e.sender.id}`;
+    if (!wrSubs.has(key)) e.sender.once('destroyed', () => wrSubs.delete(key));
+    wrSubscribe(key, { key, ext: id, kind: 'wc', wcId: e.sender.id }, events);
+  });
   ses.on('will-download', onWillDownload);
   ses.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
+    swStatus.set(versionId, runningStatus);
     if (runningStatus !== 'starting') return;
     let sw = null;
     try { sw = ses.serviceWorkers.getWorkerFromVersionID(versionId); } catch (_) { return; }
@@ -187,6 +271,11 @@ function setupLifecycle() {
     sw.ipc.handle('lumen-ext:start', (_e, id, version) => (own(id) ? lifecycleStart(id, version) : null));
     sw.ipc.on('lumen-ext:menus', (_e, id, list) => { if (own(id)) lifecycleMenus(id, list); });
     sw.ipc.handle('lumen-ext:dl', (_e, id, op, arg) => { if (!own(id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
+    sw.ipc.on('lumen-ext:wr-sub', (_e, id, events) => {
+      if (!own(id) || !hasPerm(id, 'webRequest')) return;
+      const key = `${id}|sw`;
+      wrSubscribe(key, { key, ext: id, kind: 'sw', versionId, scope: sw.scope }, events);
+    });
   });
   const pre = path.join(__dirname, 'ext-preload.js');
   ses.registerPreloadScript({ id: 'lumen-ext-sw', type: 'service-worker', filePath: pre });

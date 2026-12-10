@@ -23,7 +23,7 @@ function writeFixture(dir, port) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
     manifest_version: 3, name: 'Lumen Selftest', version: '1.0',
-    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation', 'downloads'],
+    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation', 'downloads', 'webRequest'],
     host_permissions: ['<all_urls>'],
     background: { service_worker: 'bg.js' },
     action: { default_title: 'Selftest', default_popup: 'popup.html' },
@@ -36,6 +36,12 @@ fetch('http://127.0.0.1:${port}/report?k=diagPage&v=' + encodeURIComponent(JSON.
   fs.writeFileSync(path.join(dir, 'bg.js'), `
 fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
 const R = (k, v) => fetch('http://127.0.0.1:${port}/report?k=' + k + '&v=' + encodeURIComponent(JSON.stringify(v))).catch(() => {});
+chrome.webRequest.onHeadersReceived.addListener((d) => {
+  if (!d.url.includes('/wr-probe')) return;
+  const ct = (d.responseHeaders || []).find((h) => /content-type/i.test(h.name));
+  R('webRequest', { ok: true, v: { type: d.type, tabId: d.tabId, contentType: ct && ct.value, status: d.statusCode } });
+}, { urls: ['*://*/*'] }, ['responseHeaders']);
+chrome.webRequest.onCompleted.addListener((d) => { if (d.url.includes('/wr-probe')) R('webRequestCompleted', { ok: true }); }, { urls: ['<all_urls>'], types: ['main_frame'] });
 async function t(k, fn) { try { R(k, { ok: true, v: await fn() }); } catch (e) { R(k, { ok: false, e: String(e && e.message || e) }); } }
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({ id: 'lumen-test', title: 'Lumen Selftest', contexts: ['page'] }, () => R('contextMenus', { ok: !chrome.runtime.lastError, e: chrome.runtime.lastError && chrome.runtime.lastError.message }));
@@ -93,8 +99,9 @@ async function run({ getWin, browseSes, ext, adblock }) {
     }
     if (u.pathname === '/video') {
       rs.writeHead(200, { 'content-type': 'text/html' });
-      rs.end(`<!doctype html><title>Video-Test</title><h1>Video</h1><video src="/clip.mp4" controls autoplay muted width="480"></video>
-        <script>fetch('/clip.mp4').catch(()=>{});</script>`);
+      // wie echte Video-Seiten: das Video kommt per Skript, im Player steht nur eine blob:-Adresse
+      rs.end(`<!doctype html><title>Video-Test</title><h1>Video</h1><video id="v" controls muted width="480"></video>
+        <script>fetch('/clip.mp4').then((r) => r.blob()).then((b) => { v.src = URL.createObjectURL(b); }).catch(() => {});</script>`);
       return;
     }
     if (u.pathname === '/ads') {
@@ -220,7 +227,11 @@ async function run({ getWin, browseSes, ext, adblock }) {
     console.log('[selftest] diagPage', JSON.stringify(reports.diagPage || null));
     console.log('[selftest] swLog', JSON.stringify(swLog.slice(0, 30)));
     console.log('[selftest] diag2', JSON.stringify(diag));
+    win.webContents.send('tab:open', { url: base + '/wr-probe', active: true });
+    await until(() => reports.webRequest && reports.webRequestCompleted, 10000);
     const rep = (k) => reports[k] || { ok: false, e: 'keine Meldung' };
+    ok('api.webRequest', rep('webRequest').ok && rep('webRequest').v.type === 'main_frame' && /text\/html/.test(rep('webRequest').v.contentType || '') && rep('webRequest').v.tabId > 0, rep('webRequest'));
+    ok('api.webRequest.filter', rep('webRequestCompleted').ok, rep('webRequestCompleted'));
     ok('api.contextMenus', rep('contextMenus').ok, rep('contextMenus'));
     ok('api.storage', rep('storage').ok && rep('storage').v === true, rep('storage'));
     ok('api.tabs.query', rep('tabsQuery').ok && (rep('tabsQuery').v || []).some((u) => String(u).includes('/page')), rep('tabsQuery'));

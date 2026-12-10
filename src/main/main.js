@@ -7,6 +7,7 @@ const fs = require('fs');
 const store = require('./store');
 const ext = require('./extensions'); // vor app.ready laden (registriert crx://)
 const adblock = require('./adblock');
+const webRequestHub = require('./webrequest');
 const passwords = require('./passwords');
 const defaults = require('./defaults');
 const YT = require('../shared/yt');
@@ -38,8 +39,9 @@ const FF_VER = 128 + Math.floor((Date.now() - Date.UTC(2024, 6, 9)) / (28 * 864e
 const FF_UA = `Mozilla/5.0 (${FF_PLAT}; rv:${FF_VER}.0) Gecko/20100101 Firefox/${FF_VER}.0`;
 const isGoogleLogin = (url) => { try { return new URL(url).hostname === 'accounts.google.com'; } catch (_) { return false; } };
 
-function setupGoogleLogin(s) {
-  s.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
+function setupGoogleLogin() {
+  webRequestHub.addHandler('onBeforeSendHeaders', (d, cb) => {
+    if (!d.url.startsWith('https://accounts.google.com/')) return cb({});
     const h = d.requestHeaders;
     for (const k of Object.keys(h)) {
       if (/^user-agent$/i.test(k) || /^sec-ch-ua/i.test(k)) delete h[k];
@@ -547,7 +549,8 @@ app.whenReady().then(async () => {
     setupDownloads(s);
   }
   try { browseSes.setSpellCheckerLanguages(['de-CH', 'de', 'en-US']); } catch (_) { /* nicht überall verfügbar */ }
-  setupGoogleLogin(browseSes);
+  webRequestHub.install(browseSes); // einzige Stelle mit session.webRequest (siehe webrequest.js)
+  setupGoogleLogin();
   setupPlayerProtocol(playerSes);
   registerIpc();
   passwords.init({ getWin: () => win, browseSes, send });

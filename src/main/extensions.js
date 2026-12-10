@@ -105,6 +105,7 @@ function onWillDownload(_e, item) {
   p.resolve(id);
 }
 async function dlOp(extId, op, arg) {
+  if (process.env.LUMEN_SELFTEST) console.log('[ext] downloads.' + op, extId, JSON.stringify(arg || null).slice(0, 200));
   if (!hasPerm(extId, 'downloads')) throw new Error('Permission "downloads" fehlt');
   const ids = (q) => {
     q = q || {};
@@ -127,7 +128,11 @@ async function dlOp(extId, op, arg) {
         pendingDl.push(p);
         const headers = {};
         (o.headers || []).forEach((h) => { if (h && h.name) headers[h.name] = h.value; });
-        try { ses.downloadURL(o.url, Object.keys(headers).length ? { headers } : undefined); } catch (err) { clearTimeout(p.timer); pendingDl.splice(pendingDl.indexOf(p), 1); reject(err); }
+        try {
+          if (Object.keys(headers).length) ses.downloadURL(o.url, { headers }); else ses.downloadURL(o.url);
+          if (process.env.LUMEN_SELFTEST) console.log('[ext] downloadURL gestartet', o.url);
+        } catch (err) {
+          if (process.env.LUMEN_SELFTEST) console.log('[ext] downloadURL Fehler', String(err)); clearTimeout(p.timer); pendingDl.splice(pendingDl.indexOf(p), 1); reject(err); }
       });
     }
     case 'search': return ids(arg).map(dlInfo).filter(Boolean);

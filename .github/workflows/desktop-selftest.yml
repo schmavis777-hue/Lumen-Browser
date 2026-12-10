@@ -62,7 +62,13 @@ jobs:
           LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest3.json LUMEN_SELFTEST_PHASE=3 NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 \
             timeout 180 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu --proxy-server=http://127.0.0.1:8899 2>&1 | grep "selftest\]" | tail -20
           code3=${PIPESTATUS[0]}
-          [ $code -eq 0 ] && [ $code2 -eq 0 ] && [ $code3 -eq 0 ]
+          echo "==== Echte Websites (mit Erweiterungen) ===="
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest4.json LUMEN_SELFTEST_PHASE=sites timeout 400 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|\[adblock\]|Error" | tail -40
+          code4=${PIPESTATUS[0]}
+          echo "==== Echte Websites hinter Antivirus-Proxy ===="
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest5.json LUMEN_SELFTEST_PHASE=sites timeout 400 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu --proxy-server=http://127.0.0.1:8899 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|\[adblock\]|Error" | tail -40
+          code5=${PIPESTATUS[0]}
+          [ $code -eq 0 ] && [ $code2 -eq 0 ] && [ $code3 -eq 0 ] && [ $code4 -eq 0 ] && [ $code5 -eq 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:

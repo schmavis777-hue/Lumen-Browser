@@ -168,13 +168,17 @@ async function run({ getWin, browseSes, ext, adblock }) {
           await until(() => !wc.isLoading() || fail, 45000);
         }
         const ms = Date.now() - t0;
-        const title = wc ? await wc.executeJavaScript('document.title').catch(() => null) : null;
-        const textLen = wc ? await wc.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0) : 0;
+        const lim = (p, ms, v) => Promise.race([p.catch(() => v), sleep(ms).then(() => 'HÄNGT')]);
+        const title = wc ? await lim(wc.executeJavaScript('document.title'), 8000, null) : null;
+        const textLen = wc ? await lim(wc.executeJavaScript('document.body ? document.body.innerText.length : 0'), 8000, 0) : 0;
+        console.log('[selftest] site-status', host, JSON.stringify({ ms: Date.now() - t0, loading: wc && wc.isLoading(), crashed: wc && wc.isCrashed(), url: wc && wc.getURL(), title, textLen }));
         await sleep(1200);
+        if (!wc) { times[host] = { ms, fail: 'kein Tab' }; ok('site.' + host, false, times[host]); continue; }
         // Wird die Seite wirklich gezeichnet? Anteil nicht-weisser Pixel im Bildschirmfoto
         let painted = null;
         try {
-          const img = await wc.capturePage();
+          const img = await lim(wc.capturePage(), 10000, null);
+          if (!img || img === 'HÄNGT') throw new Error('capturePage ' + img);
           const bmp = img.toBitmap();
           let n = 0, tot = 0;
           for (let i = 0; i < bmp.length; i += 4 * 97) { tot++; if (bmp[i] < 235 || bmp[i + 1] < 235 || bmp[i + 2] < 235) n++; }

@@ -32,8 +32,12 @@ jobs:
       - name: Chromium-Sandbox aktivieren (wie unter Windows)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo chown root:root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          [ -f node_modules/electron/install.js ] && node node_modules/electron/install.js || true
+          xvfb-run -a npx electron --version || true
+          SB=$(find node_modules/electron -name chrome-sandbox -type f | head -1)
+          echo "chrome-sandbox: $SB"
+          sudo chown root:root "$SB"
+          sudo chmod 4755 "$SB"
       - name: Lumen starten und testen
         env:
           LUMEN_SELFTEST: ${{ github.workspace }}/selftest.json

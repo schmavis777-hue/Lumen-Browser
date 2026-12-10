@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { dialog, webContents: WC } = require('electron');
+const { dialog, ipcMain, webContents: WC } = require('electron');
 // Muss vor app.ready geladen werden (registriert das crx://-Schema für die Toolbar-Icons)
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const cws = require('electron-chrome-web-store');
@@ -31,7 +31,50 @@ function readManifest(p) { return JSON.parse(stripBom(fs.readFileSync(path.join(
 function data() {
   if (!store.data.extensions || typeof store.data.extensions !== 'object') store.data.extensions = {};
   if (!Array.isArray(store.data.extDisabled)) store.data.extDisabled = [];
+  if (!store.data.extState || typeof store.data.extState !== 'object') store.data.extState = {};
   return store.data;
+}
+
+// ---------- Lebenszyklus (onInstalled / onStartup / Kontextmenüs merken), siehe ext-preload.js ----------
+const startedThisRun = new Set();
+function lifecycleStart(id, version) {
+  if (typeof id !== 'string' || !/^[a-p]{32}$/.test(id)) return null;
+  const st = data().extState[id] || null;
+  let reason = null;
+  let previousVersion = null;
+  if (!st) reason = 'install';
+  else if (st.version !== version) { reason = 'update'; previousVersion = st.version; }
+  const first = !startedThisRun.has(id);
+  startedThisRun.add(id);
+  data().extState[id] = { version: String(version || ''), menus: reason ? [] : (st && st.menus) || [] };
+  store.save();
+  if (reason) return { reason, previousVersion };
+  return first ? { menus: (st && st.menus) || [], startup: true } : {};
+}
+function lifecycleMenus(id, list) {
+  if (typeof id !== 'string' || !data().extState[id] || !Array.isArray(list)) return;
+  data().extState[id].menus = list.slice(0, 200);
+  store.save();
+}
+const hookedWorkers = new WeakSet();
+function setupLifecycle() {
+  // MV2-Hintergrundseiten (Frames) melden sich über ipcMain, Service Worker über ihr eigenes ipc
+  const fromExt = (wc, id) => { try { return wc.session === ses && new URL(wc.getURL()).hostname === id; } catch (_) { return false; } };
+  ipcMain.handle('lumen-ext:start', (e, id, version) => (fromExt(e.sender, id) ? lifecycleStart(id, version) : null));
+  ipcMain.on('lumen-ext:menus', (e, id, list) => { if (fromExt(e.sender, id)) lifecycleMenus(id, list); });
+  ses.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
+    if (runningStatus !== 'starting') return;
+    let sw = null;
+    try { sw = ses.serviceWorkers.getWorkerFromVersionID(versionId); } catch (_) { return; }
+    if (!sw || hookedWorkers.has(sw) || !String(sw.scope).startsWith('chrome-extension://')) return;
+    hookedWorkers.add(sw);
+    const own = (id) => { try { return new URL(sw.scope).hostname === id; } catch (_) { return false; } };
+    sw.ipc.handle('lumen-ext:start', (_e, id, version) => (own(id) ? lifecycleStart(id, version) : null));
+    sw.ipc.on('lumen-ext:menus', (_e, id, list) => { if (own(id)) lifecycleMenus(id, list); });
+  });
+  const pre = path.join(__dirname, 'ext-preload.js');
+  ses.registerPreloadScript({ id: 'lumen-ext-sw', type: 'service-worker', filePath: pre });
+  ses.registerPreloadScript({ id: 'lumen-ext-frame', type: 'frame', filePath: pre });
 }
 const isDisabled = (id) => data().extDisabled.includes(id);
 function setDisabled(id, off) {
@@ -166,6 +209,7 @@ async function init(o) {
     }
   });
   o.uiSession && ElectronChromeExtensions.handleCRXProtocol(o.uiSession);
+  setupLifecycle(); // nach electron-chrome-extensions, damit chrome.contextMenus schon da ist
 
   ses.extensions.on('extension-loaded', (_e, ext) => { send('ext:changed'); startWorker(ext); });
   ses.extensions.on('extension-unloaded', () => send('ext:changed'));
@@ -320,6 +364,7 @@ async function remove(key) {
     delete data().extensions[key];
   } else {
     await cws.uninstallExtension(key, { session: ses, extensionsPath: dir }).catch(() => {});
+    delete data().extState[key];
     fs.rmSync(path.join(dir, key), { recursive: true, force: true });
     setDisabled(key, false);
   }

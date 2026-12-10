@@ -34,7 +34,7 @@ function writeFixture(dir, port) {
 fetch('http://127.0.0.1:${port}/report?k=diagPage&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, keys: Object.keys(chrome) })));`);
   fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.lumenCs = '1';`);
   fs.writeFileSync(path.join(dir, 'bg.js'), `
-fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ lumenPre: typeof globalThis.lumenPre, windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
+fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
 const R = (k, v) => fetch('http://127.0.0.1:${port}/report?k=' + k + '&v=' + encodeURIComponent(JSON.stringify(v))).catch(() => {});
 async function t(k, fn) { try { R(k, { ok: true, v: await fn() }); } catch (e) { R(k, { ok: false, e: String(e && e.message || e) }); } }
 chrome.runtime.onInstalled.addListener(() => {
@@ -50,7 +50,7 @@ chrome.runtime.onMessage.addListener((m) => {
     await t('badge', async () => { await chrome.action.setBadgeText({ text: '7' }); return await chrome.action.getBadgeText({}); });
     await t('tabsCreate', async () => { const tab = await chrome.tabs.create({ url: 'http://127.0.0.1:${port}/created' }); return { id: tab.id, url: tab.url || tab.pendingUrl }; });
     await t('scripting', async () => {
-      const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+      const tab = (await chrome.tabs.query({})).find((x) => String(x.url).includes('/page'));
       const r = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.title });
       return r[0].result;
     });
@@ -121,24 +121,28 @@ async function run({ getWin, browseSes, ext, adblock }) {
     const ui = (js) => win.webContents.executeJavaScript(js);
 
     // 1) Test-Erweiterung laden
-    const dir = path.join(os.tmpdir(), 'lumen-selftest-ext-' + Date.now());
-    // Experiment: eigenes Service-Worker-Preload
-    const pre = path.join(os.tmpdir(), 'lumen-sw-pre-' + Date.now() + '.js');
-    fs.writeFileSync(pre, `const { contextBridge, ipcRenderer } = require('electron');
-try { ipcRenderer.send('lumen-pre', String(process.type), typeof location, typeof contextBridge.executeInMainWorld); } catch (e) {}
-try { contextBridge.exposeInMainWorld('lumenPre', { t: String(process.type) }); } catch (e) { try { ipcRenderer.send('lumen-pre-err', String(e)); } catch (_) {} }`);
+    const dir = path.join(os.tmpdir(), 'lumen-selftest-ext'); // fester Pfad → gleiche ID nach dem Neustart
+    if (process.env.LUMEN_SELFTEST_PHASE === '2') {
+      // Neustart-Prüfung: alles muss von selbst wieder da sein
+      writeFixture(dir, port); // neuer Port des Test-Servers
+      const loaded = browseSes.extensions.getAllExtensions();
+      const me = loaded.find((e) => e.name === 'Lumen Selftest');
+      ok('restart.unpackedLoaded', !!me, loaded.map((e) => e.name));
+      ok('restart.storeLoaded', loaded.some((e) => /dark/i.test(e.name)));
+      if (me) await browseSes.serviceWorkers.startWorkerForScope(me.url).catch(() => {});
+      win.webContents.send('tab:open', { url: base + '/page', active: true });
+      const pg = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(base + '/page') && !w.isLoading()), 20000);
+      const items = await until(() => {
+        const it = pg ? ext.contextItems(pg, { x: 1, y: 1, pageURL: pg.getURL(), frameURL: '', linkURL: '', srcURL: '', mediaType: 'none', isEditable: false, selectionText: '', editFlags: {}, frame: pg.mainFrame }) : [];
+        return it.length ? it : null;
+      }, 15000) || [];
+      ok('restart.contextMenuRestored', items.some((i) => /Lumen Selftest/.test(i.label)), items.map((i) => i.label));
+      await sleep(1500);
+      ok('restart.noSecondInstall', !reports.contextMenus, reports.contextMenus || null);
+      ok('restart.adblockFromCache', await until(() => adblock.state().status === 'ready', 15000));
+      return finish();
+    }
     diag.swStatus = [];
-    try { browseSes.registerPreloadScript({ type: 'service-worker', filePath: pre }); } catch (e) { diag.preErr = String(e); }
-    browseSes.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
-      let sw = null; try { sw = browseSes.serviceWorkers.getWorkerFromVersionID(versionId); } catch (_) { /* egal */ }
-      diag.swStatus.push(versionId + ':' + runningStatus + ':' + (sw ? sw.scope : 'none'));
-      if (sw && runningStatus === 'starting' && !sw.__lumen) {
-        sw.__lumen = true;
-        sw.ipc.on('lumen-pre', (_e, ...a) => { diag.preMsg = a; });
-        sw.ipc.on('lumen-pre-err', (_e, ...a) => { diag.preErrMsg = a; });
-        sw.ipc.on('crx-add-listener', (_e, ...a) => { (diag.crxListeners = diag.crxListeners || []).push(a.join(' ')); });
-      }
-    });
     writeFixture(dir, port);
     const x = await ext.loadUnpacked(dir).catch((e) => ({ error: String(e) }));
     ok('loadUnpacked', x && x.id, x);

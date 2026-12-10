@@ -13,7 +13,8 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
   try {
     contextBridge.exposeInMainWorld('__lumenExt', {
       start: (id, version) => ipcRenderer.invoke('lumen-ext:start', id, version),
-      menus: (id, list) => ipcRenderer.send('lumen-ext:menus', id, list)
+      menus: (id, list) => ipcRenderer.send('lumen-ext:menus', id, list),
+      dl: (id, op, arg) => ipcRenderer.invoke('lumen-ext:dl', id, op, arg)
     });
     contextBridge.executeInMainWorld({
       func: function lumenExtensionLifecycle() {
@@ -22,12 +23,87 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
         if (!bridge || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) return;
         const manifest = chrome.runtime.getManifest();
         const isWorker = typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope;
+        const id = chrome.runtime.id;
+
+        // Neuere Chromium-Versionen haben zusätzlich den Namensraum "browser" (wie Firefox). Er ist ein eigenes
+        // Objekt ohne die Ergänzungen von Lumen (windows, contextMenus, cookies …). Erweiterungen mit
+        // webextension-polyfill (z. B. Video DownloadHelper) nehmen "browser", wenn es existiert → auf chrome umleiten.
+        const B = globalThis.browser;
+        let browserNs = null;
+        if (B && B !== chrome) {
+          try { Object.defineProperty(globalThis, 'browser', { value: chrome, configurable: true, writable: true, enumerable: false }); } catch (_) { /* weiter unten */ }
+          if (globalThis.browser !== chrome) {
+            browserNs = B;
+            for (const k of Object.keys(chrome)) {
+              if (B[k] === chrome[k]) continue;
+              try { Object.defineProperty(B, k, { value: chrome[k], configurable: true, writable: true, enumerable: true }); } catch (_) { try { B[k] = chrome[k]; } catch (__) { /* gesperrt */ } }
+            }
+          }
+        }
+
+        // ---------- chrome.downloads (in electron-chrome-extensions nur leere Platzhalter) ----------
+        const perms = [].concat(manifest.permissions || []);
+        if (perms.includes('downloads') && chrome.downloads) {
+          const D = chrome.downloads;
+          const mkEvent = () => {
+            const ls = new Set();
+            return { addListener: (f) => { ls.add(f); kick(); }, removeListener: (f) => ls.delete(f), hasListener: (f) => ls.has(f), hasListeners: () => ls.size > 0, _emit: (...a) => ls.forEach((f) => { try { f(...a); } catch (e) { console.error(e); } }) };
+          };
+          const ev = { onCreated: mkEvent(), onChanged: mkEvent(), onErased: mkEvent(), onDeterminingFilename: mkEvent() };
+          const known = new Map(); // id → letzter Stand
+          let timer = null;
+          const diff = (a, b) => {
+            const d = { id: b.id };
+            let changed = false;
+            for (const k of ['state', 'paused', 'error', 'filename', 'totalBytes', 'fileSize', 'exists', 'canResume', 'endTime', 'url', 'finalUrl', 'mime']) {
+              if (a[k] !== b[k] && b[k] !== undefined) { d[k] = { current: b[k] }; if (a[k] !== undefined) d[k].previous = a[k]; changed = true; }
+            }
+            return changed ? d : null;
+          };
+          const poll = async () => {
+            timer = null;
+            if (!known.size) return;
+            let list = [];
+            try { list = await bridge.dl(id, 'search', { idList: [...known.keys()] }); } catch (_) { return; }
+            for (const it of list) {
+              const prev = known.get(it.id) || {};
+              const d = diff(prev, it);
+              known.set(it.id, it);
+              if (d) ev.onChanged._emit(d);
+            }
+            if (list.some((it) => it.state === 'in_progress')) timer = setTimeout(poll, 700);
+          };
+          function kick() { if (!timer && known.size) timer = setTimeout(poll, 300); }
+          const call = (op, mapArg) => function (...a) {
+            const cb = typeof a[a.length - 1] === 'function' ? a.pop() : null;
+            const p = bridge.dl(id, op, mapArg ? mapArg(...a) : a[0]).then(async (r) => {
+              if (op === 'download' && typeof r === 'number') {
+                const [it] = await bridge.dl(id, 'search', { id: r });
+                if (it) { known.set(r, it); ev.onCreated._emit(it); kick(); }
+              }
+              if (op === 'erase' && Array.isArray(r)) r.forEach((x) => { known.delete(x); ev.onErased._emit(x); });
+              if (['pause', 'resume', 'cancel'].includes(op)) kick();
+              return r;
+            });
+            if (cb) { p.then((r) => cb(r), (e) => { try { chrome.runtime.lastError = { message: String(e && e.message || e) }; } catch (_) { /* egal */ } cb(undefined); }); return undefined; }
+            return p;
+          };
+          const impl = {
+            download: call('download'), search: call('search'), pause: call('pause'), resume: call('resume'), cancel: call('cancel'),
+            erase: call('erase'), open: call('open'), show: call('show'), showDefaultFolder: call('showDefaultFolder'), removeFile: call('removeFile'),
+            getFileIcon: call('getFileIcon'), acceptDanger: call('acceptDanger'), setShelfEnabled: () => {}, setUiOptions: () => Promise.resolve(),
+            ...ev
+          };
+          for (const k of Object.keys(impl)) {
+            try { Object.defineProperty(D, k, { value: impl[k], configurable: true, writable: true, enumerable: true }); } catch (_) { try { D[k] = impl[k]; } catch (__) { /* gesperrt */ } }
+          }
+        }
+
         if (!isWorker) {
           const bg = manifest.background || {};
           const p = location.pathname.replace(/^\//, '');
-          if (p !== '_generated_background_page.html' && p !== bg.page) return; // nur die Hintergrundseite
+          if (p !== '_generated_background_page.html' && p !== bg.page) return; // Rest nur für die Hintergrundseite
         }
-        const id = chrome.runtime.id;
 
         // Kontextmenü-Einträge mitschreiben, damit Lumen sie nach einem Neustart wiederherstellen kann
         const cm = chrome.contextMenus;
@@ -83,6 +159,10 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
         };
         collect(chrome.runtime.onInstalled, installed);
         collect(chrome.runtime.onStartup, startup);
+        if (browserNs && browserNs.runtime && browserNs.runtime !== chrome.runtime) {
+          collect(browserNs.runtime.onInstalled, installed);
+          collect(browserNs.runtime.onStartup, startup);
+        }
 
         bridge.start(id, manifest.version).then((r) => {
           if (!r) return;

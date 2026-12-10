@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { ipcMain, net } = require('electron');
 const store = require('./store');
+const hub = require('./webrequest');
 
 let ElectronBlocker = null;
 let PRELOAD = null;
@@ -82,10 +83,9 @@ function onHeadersReceived(details, cb) {
   try { engine.onHeadersReceived(details, cb); } catch (_) { cb({}); }
 }
 
+// Netzwerk-Filter hängen dauerhaft an der zentralen Stelle (webrequest.js) und prüfen selbst, ob sie aktiv sind
 function attach() {
   if (attached || !ses || !engine) return;
-  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBeforeRequest);
-  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeadersReceived);
   if (PRELOAD) {
     try { preloadId = ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD }); } catch (err) { console.error('[adblock] preload', err); }
   }
@@ -93,8 +93,6 @@ function attach() {
 }
 function detach() {
   if (!attached || !ses) return;
-  ses.webRequest.onBeforeRequest(null);
-  ses.webRequest.onHeadersReceived(null);
   if (preloadId) { try { ses.unregisterPreloadScript(preloadId); } catch (_) { /* egal */ } preloadId = null; }
   attached = false;
 }
@@ -119,6 +117,8 @@ async function init(o) {
   ses = o.session;
   send = o.send;
   cfg();
+  hub.addHandler('onBeforeRequest', onBeforeRequest);
+  hub.addHandler('onHeadersReceived', onHeadersReceived);
   // Kosmetische Filter (Werbeflächen ausblenden) – nur wenn erlaubt
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url, msg) => {
     cosmeticCalls++;

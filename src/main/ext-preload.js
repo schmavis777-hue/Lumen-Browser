@@ -14,7 +14,9 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
     contextBridge.exposeInMainWorld('__lumenExt', {
       start: (id, version) => ipcRenderer.invoke('lumen-ext:start', id, version),
       menus: (id, list) => ipcRenderer.send('lumen-ext:menus', id, list),
-      dl: (id, op, arg) => ipcRenderer.invoke('lumen-ext:dl', id, op, arg)
+      dl: (id, op, arg) => ipcRenderer.invoke('lumen-ext:dl', id, op, arg),
+      wrSub: (id, events) => ipcRenderer.send('lumen-ext:wr-sub', id, events),
+      onWr: (cb) => { ipcRenderer.on('lumen-ext:wr', (_e, ev, d) => { try { cb(ev, d); } catch (_) { /* egal */ } }); }
     });
     contextBridge.executeInMainWorld({
       func: function lumenExtensionLifecycle() {
@@ -97,6 +99,69 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
           for (const k of Object.keys(impl)) {
             try { Object.defineProperty(D, k, { value: impl[k], configurable: true, writable: true, enumerable: true }); } catch (_) { try { D[k] = impl[k]; } catch (__) { /* gesperrt */ } }
           }
+        }
+
+        // ---------- chrome.webRequest: Ereignisse kommen von Lumen (siehe extensions.js) ----------
+        if (perms.includes('webRequest') && chrome.webRequest) {
+          const WR = chrome.webRequest;
+          const names = ['onBeforeRequest', 'onBeforeSendHeaders', 'onSendHeaders', 'onHeadersReceived', 'onAuthRequired', 'onResponseStarted', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'];
+          const subs = {};
+          let pending = false;
+          const announce = () => {
+            if (pending) return;
+            pending = true;
+            Promise.resolve().then(() => { pending = false; bridge.wrSub(id, names.filter((n) => subs[n].length)); });
+          };
+          const esc = (x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+          const reCache = new Map();
+          const patRe = (p) => {
+            if (reCache.has(p)) return reCache.get(p);
+            let re = null;
+            if (p === '<all_urls>') re = /^(https?|wss?|ftp|file|data):/;
+            else {
+              const m = /^(\*|https?|wss?|ftp|file|urn):\/\/([^/]*)(\/.*)?$/.exec(p);
+              if (m) {
+                const sch = m[1] === '*' ? '(https?|wss?)' : m[1];
+                let host = m[2];
+                let h;
+                if (host === '*' || host === '') h = '[^/]*';
+                else if (host.startsWith('*.')) h = '([^/]*\\.)?' + esc(host.slice(2)) + '(:\\d+)?';
+                else h = esc(host) + (host.includes(':') ? '' : '(:\\d+)?');
+                const path = (m[3] || '/*').split('*').map(esc).join('.*');
+                re = new RegExp('^' + sch + '://' + h + path + '$');
+              }
+            }
+            reCache.set(p, re);
+            return re;
+          };
+          const matches = (f, d) => {
+            if (!f) return true;
+            if (Array.isArray(f.types) && f.types.length && !f.types.includes(d.type)) return false;
+            if (typeof f.tabId === 'number' && f.tabId !== d.tabId) return false;
+            if (Array.isArray(f.urls) && f.urls.length) return f.urls.some((p) => { const re = patRe(p); return re && re.test(d.url); });
+            return true;
+          };
+          for (const n of names) {
+            const list = (subs[n] = []);
+            const evObj = {
+              addListener(fn, filter, spec) { if (typeof fn !== 'function') return; list.push({ fn, filter: filter || {}, spec: [].concat(spec || []) }); announce(); },
+              removeListener(fn) { const i = list.findIndex((l) => l.fn === fn); if (i >= 0) { list.splice(i, 1); announce(); } },
+              hasListener(fn) { return list.some((l) => l.fn === fn); },
+              hasListeners() { return list.length > 0; }
+            };
+            try { Object.defineProperty(WR, n, { value: evObj, configurable: true, writable: true, enumerable: true }); } catch (_) { try { WR[n] = evObj; } catch (__) { /* gesperrt */ } }
+          }
+          bridge.onWr((ev, d) => {
+            const list = subs[ev];
+            if (!list || !list.length) return;
+            for (const l of list.slice()) {
+              if (!matches(l.filter, d)) continue;
+              const x = Object.assign({}, d);
+              if (!l.spec.includes('responseHeaders')) delete x.responseHeaders;
+              if (!l.spec.includes('requestHeaders')) delete x.requestHeaders;
+              try { l.fn(x); } catch (e) { console.error(e); }
+            }
+          });
         }
 
         if (!isWorker) {

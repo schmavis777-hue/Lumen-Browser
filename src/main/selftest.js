@@ -159,9 +159,10 @@ async function run({ getWin, browseSes, ext, adblock }) {
       const times = {};
       for (const url of sites) {
         const t0 = Date.now();
+        const before = new Set(WC.getAllWebContents().map((w) => w.id)); // nur den neu geöffneten Tab messen
         win.webContents.send('tab:open', { url, active: true });
         const host = new URL(url).hostname.replace(/^www\./, '');
-        const wc = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getType() === 'webview' && w.getURL().includes(host)), 15000);
+        const wc = await until(() => WC.getAllWebContents().find((w) => !before.has(w.id) && w.session === browseSes && w.getType() === 'webview' && w.getURL().includes(host)), 15000);
         let fail = null;
         if (wc) {
           wc.once('did-fail-load', (_e, code, desc, u, main) => { if (main) fail = `${code} ${desc}`; });

@@ -26,6 +26,12 @@ const PLAT = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
   : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64';
 const UA = `Mozilla/5.0 (${PLAT}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 app.userAgentFallback = UA;
+// Hardwarebeschleunigung abschaltbar (Einstellungen > System): hilft bei weissen Seiten durch Grafiktreiber.
+// Muss vor app.ready passieren, darum direkt aus der Datei gelesen.
+try {
+  const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'lumen-data.json'), 'utf8'));
+  if (saved && saved.settings && saved.settings.hwAccel === false) app.disableHardwareAcceleration();
+} catch (_) { /* erster Start */ }
 // Nur für den automatischen Selbsttest: Test-Domain auf den lokalen Test-Server umleiten
 if (process.env.LUMEN_SELFTEST) app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.lumen-test.com 127.0.0.1');
 
@@ -48,7 +54,7 @@ function setupGoogleLogin() {
     }
     h['User-Agent'] = FF_UA;
     cb({ requestHeaders: h });
-  });
+  }, ['https://accounts.google.com/*']); // nur dort – alle anderen Anfragen bleiben unberührt
 }
 
 // ---------- Fehlerprotokoll (lumen-error.log im Datenordner) ----------
@@ -483,6 +489,9 @@ function registerIpc() {
   ipcMain.handle('ext:toggle', (_e, key, on) => ext.toggle(key, on));
   ipcMain.handle('ext:remove', (_e, key) => ext.remove(key));
   ipcMain.handle('ext:update', () => ext.updateAll());
+  ipcMain.on('net:preconnect', (_e, origin) => {
+    try { const u = new URL(origin); if (/^https?:$/.test(u.protocol)) browseSes.preconnect({ url: u.origin, numSockets: 1 }); } catch (_) { /* egal */ }
+  });
   ipcMain.on('ext:select', (_e, wcId) => ext.selectTab(wcId));
   ipcMain.on('ext:tab-ready', (_e, req, wcId) => ext.tabReady(req, wcId));
 

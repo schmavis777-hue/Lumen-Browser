@@ -3,23 +3,43 @@
 // Electron erlaubt pro Ereignis nur einen Listener – und sobald die App selbst Listener hat, bekommen
 // Erweiterungen keine chrome.webRequest-Ereignisse mehr. Darum läuft alles hier durch:
 // - Lumen selbst (Werbeblocker, Google-Login) hängt sich als "Handler" an die blockierenden Ereignisse
-// - Erweiterungen bekommen alle Ereignisse als Beobachter (siehe extensions.js / ext-preload.js)
+// - Erweiterungen bekommen Ereignisse als Beobachter (siehe extensions.js / ext-preload.js)
+// Tempo: Jeder registrierte Listener schickt jede passende Anfrage durch den Hauptprozess. Darum wird
+// ein Ereignis nur registriert, wenn es jemand braucht, und so eng gefiltert wie möglich.
 
-const handlers = { onBeforeRequest: [], onBeforeSendHeaders: [], onHeadersReceived: [] };
-const observers = new Set();
+const BLOCKING = ['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived'];
+const OBSERVE_ONLY = ['onSendHeaders', 'onResponseStarted', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'];
+const handlers = { onBeforeRequest: [], onBeforeSendHeaders: [], onHeadersReceived: [] }; // { fn, urls }
+let observer = null;
+let demand = {}; // Ereignis → true, wenn eine Erweiterung es beobachtet
+let ses = null;
+const registered = {}; // Ereignis → Filter-Schlüssel
+
+// Grobe Vorauswahl nach URL-Muster ('<all_urls>' oder 'https://host/*'), passend zu Electrons Filter
+function urlOk(urls, url) {
+  if (!urls || urls.includes('<all_urls>')) return true;
+  return urls.some((p) => {
+    const m = /^(\*|https?):\/\/([^/]+)\//.exec(p);
+    if (!m) return true;
+    try {
+      const u = new URL(url);
+      if (m[1] !== '*' && u.protocol !== m[1] + ':') return false;
+      return m[2] === '*' || u.hostname === m[2] || (m[2].startsWith('*.') && (u.hostname === m[2].slice(2) || u.hostname.endsWith(m[2].slice(1))));
+    } catch (_) { return false; }
+  });
+}
 
 function emit(event, details) {
-  for (const fn of observers) {
-    try { fn(event, details); } catch (err) { console.error('[webrequest]', event, err); }
-  }
+  if (!observer || !demand[event]) return;
+  try { observer(event, details); } catch (err) { console.error('[webrequest]', event, err); }
 }
 
 // Blockierende Kette: jeder Handler bekommt (details, next) und ruft next(antwort) genau einmal.
 // Eine Antwort mit cancel/redirectURL beendet die Kette; geänderte Header werden weitergereicht.
 function runChain(event, details, done) {
-  const list = handlers[event];
+  const list = handlers[event].filter((h) => urlOk(h.urls, details.url));
   let i = 0;
-  let acc = {};
+  const acc = {};
   const step = (res) => {
     if (res && typeof res === 'object') {
       if (res.cancel || res.redirectURL) return done(res);
@@ -31,7 +51,7 @@ function runChain(event, details, done) {
     const h = list[i++];
     let called = false;
     try {
-      h(details, (r) => { if (called) return; called = true; step(r); });
+      h.fn(details, (r) => { if (called) return; called = true; step(r); });
     } catch (err) {
       console.error('[webrequest]', event, err);
       if (!called) { called = true; step(null); }
@@ -40,30 +60,45 @@ function runChain(event, details, done) {
   step(null);
 }
 
-function install(ses) {
-  const all = { urls: ['<all_urls>'] };
-  ses.webRequest.onBeforeRequest(all, (d, cb) => {
-    emit('onBeforeRequest', d);
-    runChain('onBeforeRequest', d, cb);
-  });
-  ses.webRequest.onBeforeSendHeaders(all, (d, cb) => {
-    runChain('onBeforeSendHeaders', d, (res) => {
-      emit('onBeforeSendHeaders', d);
-      cb(res);
-    });
-  });
-  ses.webRequest.onSendHeaders(all, (d) => emit('onSendHeaders', d));
-  ses.webRequest.onHeadersReceived(all, (d, cb) => {
-    emit('onHeadersReceived', d);
-    runChain('onHeadersReceived', d, cb);
-  });
-  ses.webRequest.onResponseStarted(all, (d) => emit('onResponseStarted', d));
-  ses.webRequest.onBeforeRedirect(all, (d) => emit('onBeforeRedirect', d));
-  ses.webRequest.onCompleted(all, (d) => emit('onCompleted', d));
-  ses.webRequest.onErrorOccurred(all, (d) => emit('onErrorOccurred', d));
+function filterFor(event) {
+  if (demand[event]) return ['<all_urls>'];
+  const urls = [];
+  for (const h of handlers[event] || []) {
+    if (!h.urls || h.urls.includes('<all_urls>')) return ['<all_urls>'];
+    urls.push(...h.urls);
+  }
+  return urls.length ? [...new Set(urls)] : null;
 }
 
-function addHandler(event, fn) { handlers[event].push(fn); }
-function observe(fn) { observers.add(fn); return () => observers.delete(fn); }
+function refresh() {
+  if (!ses) return;
+  for (const event of BLOCKING.concat(OBSERVE_ONLY)) {
+    const urls = filterFor(event);
+    const key = urls ? urls.join(' ') : '';
+    if (registered[event] === key) continue;
+    registered[event] = key;
+    if (!urls) { ses.webRequest[event](null); continue; }
+    const filter = { urls };
+    if (event === 'onBeforeRequest' || event === 'onHeadersReceived') {
+      ses.webRequest[event](filter, (d, cb) => { emit(event, d); runChain(event, d, cb); });
+    } else if (event === 'onBeforeSendHeaders') {
+      ses.webRequest[event](filter, (d, cb) => runChain(event, d, (res) => { emit(event, d); cb(res); }));
+    } else {
+      ses.webRequest[event](filter, (d) => emit(event, d));
+    }
+  }
+}
 
-module.exports = { install, addHandler, observe };
+function install(s) { ses = s; refresh(); }
+// urls: optionale Einschränkung, z. B. ['https://accounts.google.com/*']
+function addHandler(event, fn, urls) { handlers[event].push({ fn, urls: urls || null }); refresh(); }
+function observe(fn) { observer = fn; }
+function setDemand(events) {
+  const next = {};
+  for (const e of events || []) next[e] = true;
+  const changed = BLOCKING.concat(OBSERVE_ONLY).some((e) => !!next[e] !== !!demand[e]);
+  demand = next;
+  if (changed) refresh();
+}
+
+module.exports = { install, addHandler, observe, setDemand };

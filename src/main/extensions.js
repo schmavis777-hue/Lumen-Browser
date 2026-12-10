@@ -208,12 +208,53 @@ function toChromeDetails(d) {
   if (d.requestHeaders) o.requestHeaders = headerArr(d.requestHeaders);
   return o;
 }
-function wrSubscribe(key, info, events) {
+// URL-Muster der Erweiterungen (wie in Chrome; Port wird ignoriert)
+const patCache = new Map();
+function patRe(p) {
+  if (patCache.has(p)) return patCache.get(p);
+  let re = null;
+  const esc = (x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  if (p === '<all_urls>') re = /^(https?|wss?|ftp|file|data):/;
+  else {
+    const m = /^(\*|https?|wss?|ftp|file|urn):\/\/([^/]*)(\/.*)?$/.exec(p);
+    if (m) {
+      const sch = m[1] === '*' ? '(https?|wss?)' : m[1];
+      const host = m[2];
+      let h;
+      if (host === '*' || host === '') h = '[^/]*';
+      else if (host.startsWith('*.')) h = '([^/]*\\.)?' + esc(host.slice(2)) + '(:\\d+)?';
+      else h = esc(host) + (host.includes(':') ? '' : '(:\\d+)?');
+      re = new RegExp('^' + sch + '://' + h + (m[3] || '/*').split('*').map(esc).join('.*') + '$');
+    }
+  }
+  patCache.set(p, re);
+  return re;
+}
+function filterMatches(f, det) {
+  if (!f) return true;
+  if (Array.isArray(f.types) && f.types.length && !f.types.includes(det.type)) return false;
+  if (typeof f.tabId === 'number' && f.tabId !== det.tabId) return false;
+  if (Array.isArray(f.urls) && f.urls.length) return f.urls.some((p) => { const re = patRe(String(p)); return re && re.test(det.url); });
+  return true;
+}
+function updateDemand() {
+  const ev = new Set();
+  for (const sub of wrSubs.values()) for (const e of Object.keys(sub.filters)) ev.add(e);
+  hub.setDemand([...ev]);
+}
+// filters: { Ereignis: [ { urls, types, tabId }, … ] } – Ereignisse ohne Listener fehlen
+function wrSubscribe(key, info, filters) {
   const old = wrSubs.get(key);
   const sub = old || { queue: [], starting: null };
-  Object.assign(sub, info, { events: new Set(Array.isArray(events) ? events : []) });
-  if (!sub.events.size) { wrSubs.delete(key); return; }
-  wrSubs.set(key, sub);
+  const clean = {};
+  if (filters && typeof filters === 'object' && !Array.isArray(filters)) {
+    for (const [e, list] of Object.entries(filters)) if (Array.isArray(list) && list.length) clean[e] = list.slice(0, 50);
+  } else if (Array.isArray(filters)) {
+    for (const e of filters) clean[e] = [null];
+  }
+  Object.assign(sub, info, { filters: clean });
+  if (!Object.keys(clean).length) wrSubs.delete(key); else wrSubs.set(key, sub);
+  updateDemand();
 }
 function wrDeliver(sub, event, det) {
   if (sub.kind === 'wc') {
@@ -239,9 +280,11 @@ hub.observe((event, d) => {
   if (/^(chrome-extension|devtools|chrome):/.test(d.url)) return;
   let det = null;
   for (const sub of wrSubs.values()) {
-    if (!sub.events.has(event)) continue;
+    const fl = sub.filters[event];
+    if (!fl) continue;
     if (d.referrer && d.referrer.startsWith('chrome-extension://') && !d.referrer.startsWith(`chrome-extension://${sub.ext}/`)) continue;
     if (!det) det = toChromeDetails(d);
+    if (!fl.some((f) => filterMatches(f, det))) continue; // nur senden, was die Erweiterung wirklich will
     try { wrDeliver(sub, event, det); } catch (err) { console.error('[ext] webRequest', err); }
   }
 });
@@ -256,7 +299,7 @@ function setupLifecycle() {
   ipcMain.on('lumen-ext:wr-sub', (e, id, events) => {
     if (!fromExt(e.sender, id) || !hasPerm(id, 'webRequest')) return;
     const key = `${id}|wc|${e.sender.id}`;
-    if (!wrSubs.has(key)) e.sender.once('destroyed', () => wrSubs.delete(key));
+    if (!wrSubs.has(key)) e.sender.once('destroyed', () => { wrSubs.delete(key); updateDemand(); });
     wrSubscribe(key, { key, ext: id, kind: 'wc', wcId: e.sender.id }, events);
   });
   ses.on('will-download', onWillDownload);

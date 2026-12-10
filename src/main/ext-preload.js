@@ -110,7 +110,15 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
           const announce = () => {
             if (pending) return;
             pending = true;
-            Promise.resolve().then(() => { pending = false; bridge.wrSub(id, names.filter((n) => subs[n].length)); });
+            Promise.resolve().then(() => {
+              pending = false;
+              const out = {};
+              for (const n of names) {
+                if (!subs[n].length) continue;
+                out[n] = subs[n].map((l) => ({ urls: Array.isArray(l.filter.urls) ? l.filter.urls.map(String) : undefined, types: Array.isArray(l.filter.types) ? l.filter.types.map(String) : undefined, tabId: typeof l.filter.tabId === 'number' ? l.filter.tabId : undefined }));
+              }
+              bridge.wrSub(id, out);
+            });
           };
           const esc = (x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
           const reCache = new Map();

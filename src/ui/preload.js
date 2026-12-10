@@ -9,6 +9,7 @@ const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'se
   'ext:changed', 'ext:create-tab', 'ext:select-tab', 'ext:remove-tab', 'adblock:count', 'adblock:changed']);
 
 contextBridge.exposeInMainWorld('lumen', {
+  preconnect: (origin) => ipcRenderer.send('net:preconnect', origin),
   platform: process.platform,
   getState: () => inv('store:get'),
   set: (key, value) => inv('store:set', key, value),

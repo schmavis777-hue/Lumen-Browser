@@ -178,6 +178,7 @@
 
   function unmountView(t) {
     if (t.wv) { t.wv.remove(); t.wv = null; }
+    t.wcId = null;
     t.ready = false;
     t.pending = null;
     t.loading = false;
@@ -186,6 +187,12 @@
 
   function bindView(t, wv) {
     const isAct = () => t.id === activeId;
+    wv.addEventListener('did-attach', () => {
+      try { t.wcId = wv.getWebContentsId(); } catch (_) { t.wcId = null; }
+      if (t.type !== 'web' || !t.wcId) return;
+      if (t.extReq) { L.ext.tabReady(t.extReq, t.wcId); t.extReq = null; }
+      if (isAct()) { L.ext.select(t.wcId); updateShield(); }
+    });
     wv.addEventListener('dom-ready', () => {
       t.ready = true;
       try {
@@ -203,6 +210,7 @@
       renderTab(t);
       if (isAct()) { updateToolbar(); renderError(); }
     });
+    wv.addEventListener('did-navigate', () => { if (isAct()) updateShield(); });
     wv.addEventListener('did-stop-loading', () => {
       t.loading = false;
       renderTab(t);
@@ -339,6 +347,8 @@
     document.body.classList.remove('html-fs');
     renderTabs();
     updateToolbar();
+    if (t.wcId && t.type === 'web') L.ext.select(t.wcId);
+    updateShield();
     renderError();
     closeFind();
     hidePwBubble();
@@ -1181,42 +1191,79 @@
   }
 
   // ---------- Erweiterungen ----------
+  // Die Knöpfe der Erweiterungen zeichnet <browser-action-list> (Popups, Badges, Rechtsklick-Menü).
   let extCache = [];
   async function refreshExtBar() {
     extCache = await L.ext.list().catch(() => []);
-    const bar = $('#extBar');
-    const on = extCache.filter((x) => x.enabled && x.id);
-    bar.innerHTML = on.map((x) => `<button class="tbtn" data-key="${esc(x.key)}" title="${esc(x.title || x.name)}">${x.icon ? `<img src="${x.icon}" alt="">` : letterIco(x.name, '')}</button>`).join('') +
-      `<button class="tbtn" id="extMgr" title="Erweiterungen">${icon('puzzle')}</button>`;
     if (panelName === 'extensions') renderPanel();
   }
-  $('#extBar').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    if (b.id === 'extMgr') { openPanel('extensions'); return; }
-    const x = extCache.find((k) => k.key === b.dataset.key);
-    if (!x) return;
-    if (x.popup) {
-      const r = b.getBoundingClientRect();
-      await L.ext.popup(x.key, { left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-    } else if (x.options) {
-      go(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`, { newTab: true });
-    } else {
-      toast(`${x.name} läuft im Hintergrund und hat kein Menü`);
-    }
+  const refreshExtSoon = debounce(refreshExtBar, 250);
+  L.on('ext:changed', refreshExtSoon);
+  $('#extMgr').addEventListener('click', () => openPanel('extensions'));
+
+  // Erweiterungen dürfen Tabs öffnen, wechseln und schliessen (chrome.tabs)
+  const tabByWc = (wcId) => tabs.find((x) => x.wcId === wcId);
+  L.on('ext:create-tab', (d) => {
+    if (!d) return;
+    const t = createTab({ url: d.url || 'about:blank', active: d.active !== false, afterActive: true });
+    if (t.wcId) L.ext.tabReady(d.req, t.wcId); else t.extReq = d.req;
   });
-  $('#extBar').addEventListener('contextmenu', (e) => {
-    const b = e.target.closest('button[data-key]');
+  L.on('ext:select-tab', (wcId) => { const t = tabByWc(wcId); if (t) activate(t.id); });
+  L.on('ext:remove-tab', (wcId) => { const t = tabByWc(wcId); if (t) closeTab(t.id); });
+
+  // ---------- Werbeblocker ----------
+  const abCounts = new Map();
+  let abState = null;
+  async function updateShield() {
+    const t = activeTab();
+    const b = $('#abBtn');
     if (!b) return;
-    e.preventDefault();
-    const x = extCache.find((k) => k.key === b.dataset.key);
+    abState = await L.adblock.state(t && t.type === 'web' ? t.url : '').catch(() => null);
+    const on = abState && abState.enabled && abState.status === 'ready';
+    const here = on && t && t.type === 'web' && abState.host && !abState.allowed;
+    let n = t && t.wcId ? abCounts.get(t.wcId) : 0;
+    if (t && t.wcId && n === undefined) { n = await L.adblock.count(t.wcId).catch(() => 0); abCounts.set(t.wcId, n); }
+    b.classList.toggle('on', !!here);
+    b.classList.toggle('paused', !!(on && abState.allowed));
+    const badge = $('#abBadge');
+    badge.hidden = !(here && n > 0);
+    badge.textContent = n > 99 ? '99+' : String(n || '');
+    b.title = !abState || abState.status === 'error' ? 'Werbeblocker: Filterlisten konnten nicht geladen werden'
+      : abState.status === 'loading' ? 'Werbeblocker: Filterlisten werden geladen …'
+      : !abState.enabled ? 'Werbeblocker ist aus'
+      : abState.allowed ? 'Werbeblocker ist auf dieser Website aus'
+      : `Werbeblocker: ${n || 0} blockiert`;
+  }
+  L.on('adblock:count', (d) => {
+    abCounts.set(d.wcId, d.n);
+    const t = activeTab();
+    if (t && t.wcId === d.wcId) updateShield();
+  });
+  L.on('adblock:changed', () => updateShield());
+  $('#abBtn').addEventListener('click', async (e) => {
+    const t = activeTab();
+    await updateShield();
+    const st = abState || { enabled: false };
+    const host = t && t.type === 'web' ? st.host : null;
+    const n = (t && t.wcId && abCounts.get(t.wcId)) || 0;
+    const reload = () => { if (t && t.wv) t.wv.reload(); };
+    const r = e.currentTarget.getBoundingClientRect();
     showMenu([
-      { head: x.name },
-      { label: 'Optionen', icon: 'gear', disabled: !x.options, fn: () => go(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`, { newTab: true }) },
-      { label: 'Deaktivieren', icon: 'x', fn: async () => { await L.ext.toggle(x.key, false); refreshExtBar(); } },
-      { label: 'Erweiterungen verwalten', icon: 'puzzle', fn: () => openPanel('extensions') }
-    ], e.clientX, e.clientY);
+      { head: 'Werbeblocker' },
+      ...(st.status === 'error' ? [{ label: 'Filterlisten konnten nicht geladen werden', icon: 'warn', disabled: true }] : []),
+      ...(st.status === 'loading' ? [{ label: 'Filterlisten werden geladen …', icon: 'reload', disabled: true }] : []),
+      ...(host && st.enabled ? [
+        { label: `${n} blockiert auf dieser Seite`, icon: 'shield', disabled: true },
+        st.allowed
+          ? { label: `Auf ${host} wieder einschalten`, icon: 'shield', fn: async () => { await L.adblock.allow(host, false); reload(); } }
+          : { label: `Auf ${host} ausschalten`, icon: 'x', fn: async () => { await L.adblock.allow(host, true); reload(); } },
+        { sep: true }
+      ] : []),
+      { label: st.enabled ? 'Überall ausschalten' : 'Werbeblocker einschalten', icon: st.enabled ? 'x' : 'shield', fn: async () => { await L.adblock.enable(!st.enabled); reload(); } },
+      { label: 'Einstellungen', icon: 'gear', fn: () => openPanel('extensions') }
+    ], r.left, r.bottom + 6);
   });
+
   async function installExt(input, btn) {
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="spin"></i> Installiere …'; }
     try {
@@ -1549,16 +1596,23 @@
   // Erweiterungen-Panel
   async function renderExtPanel(body) {
     if (!$('#extIn', body)) {
-      body.innerHTML = `<div class="psec"><div class="pcard pad">
-          <p style="margin:0 0 12px">Installiere Erweiterungen aus dem <b>Chrome Web Store</b>: Öffne eine Erweiterung im Store und klicke in der Adresszeile auf <b>„Zu Lumen hinzufügen“</b> – oder füge den Link hier ein.</p>
+      body.innerHTML = `<div class="psec"><h3>Werbeblocker</h3><div class="pcard pad" id="abCard"></div>
+          <p class="note">Eingebaut, mit den Filterlisten von uBlock Origin und EasyList (Werbung und Tracker). Er ersetzt Werbeblocker-Erweiterungen, die in Lumen nicht laufen können (uBlock Origin Lite, AdGuard, Adblock Plus).</p></div>
+        <div class="psec"><h3>Erweiterung hinzufügen</h3><div class="pcard pad">
+          <p style="margin:0 0 12px">Öffne den <b>Chrome Web Store</b> und klicke bei einer Erweiterung auf <b>„Hinzufügen“</b> – genau wie in Chrome. Oder füge hier den Link ein.</p>
           <div class="row" style="flex-wrap:nowrap"><input class="pin" id="extIn" placeholder="https://chromewebstore.google.com/detail/…"><button class="btn primary" id="extInstall">Installieren</button></div>
-          <div class="row" style="margin-top:10px"><button class="btn sm" id="extStore">${icon('ext')}Chrome Web Store öffnen</button><button class="btn sm" id="extUnpacked">${icon('folder')}Entpackt laden</button></div>
+          <div class="row" style="margin-top:10px"><button class="btn sm" id="extStore">${icon('ext')}Chrome Web Store öffnen</button><button class="btn sm" id="extUpdate">${icon('reload')}Nach Updates suchen</button><button class="btn sm" id="extUnpacked">${icon('folder')}Entpackt laden</button></div>
         </div></div>
         <div class="psec"><h3>Installiert</h3><div id="extList"></div>
-        <p class="note">Lumen nutzt die Erweiterungs-Schnittstelle von Electron. Werbeblocker (z. B. uBlock Origin Lite), Passwort-Manager-Ausfüllen, Dark-Reader, Übersetzer und Inhalts-Skripte laufen meist gut. Erweiterungen, die stark auf Chrome-Tabs, Lesezeichen- oder Konto-APIs angewiesen sind, funktionieren teilweise nicht.</p></div>`;
+        <p class="note">Klicke in der Werkzeugleiste auf das Symbol einer Erweiterung für ihr Menü, mit Rechtsklick gibt es Optionen. Erweiterungen können Tabs öffnen, Kontextmenü-Einträge hinzufügen und Badges anzeigen. Store-Erweiterungen werden automatisch aktualisiert.</p></div>`;
       $('#extInstall', body).onclick = (e) => installExt($('#extIn', body).value, e.currentTarget);
       $('#extIn', body).onkeydown = (e) => { if (e.key === 'Enter') $('#extInstall', body).click(); };
       $('#extStore', body).onclick = () => { closePanel(); go('https://chromewebstore.google.com/', { newTab: true }); };
+      $('#extUpdate', body).onclick = async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await L.ext.update(); toast('Erweiterungen sind auf dem neuesten Stand'); } catch (err) { toast('Update fehlgeschlagen: ' + cleanErr(err)); }
+        b.disabled = false; refreshExtBar();
+      };
       $('#extUnpacked', body).onclick = async () => {
         try { const x = await L.ext.unpacked(); if (x) toast(`${x.name} geladen`); } catch (e) { toast('Laden fehlgeschlagen: ' + cleanErr(e)); }
         refreshExtBar();
@@ -1577,7 +1631,15 @@
         const c = e.target.closest('[data-tg]');
         if (c) { await L.ext.toggle(c.dataset.tg, c.checked); refreshExtBar(); }
       };
+      $('#abCard', body).onchange = async (e) => {
+        if (e.target.id === 'abOn') { await L.adblock.enable(e.target.checked); renderAbCard(body); }
+      };
+      $('#abCard', body).onclick = async (e) => {
+        const b = e.target.closest('[data-unallow]');
+        if (b) { await L.adblock.allow(b.dataset.unallow, false); renderAbCard(body); }
+      };
     }
+    renderAbCard(body);
     const list = await L.ext.list().catch(() => []);
     extCache = list;
     $('#extList', body).innerHTML = list.length ? list.map((x) => `<div class="ext-card">${x.icon ? `<img src="${x.icon}" alt="">` : `<div class="ph">${icon('puzzle')}</div>`}
@@ -1585,7 +1647,16 @@
         <p>${esc(x.description)}</p>${x.error ? `<div class="err">${esc(x.error)}</div>` : ''}
         <div class="row">${x.options && x.id ? `<button class="btn sm" data-opt="chrome-extension://${x.id}/${esc(x.options.replace(/^\//, ''))}">${icon('gear')}Optionen</button>` : ''}<button class="btn sm danger" data-rm="${esc(x.key)}">${icon('trash')}Entfernen</button></div></div>
         <label class="sw" title="${x.enabled ? 'Aktiv' : 'Aus'}"><input type="checkbox" data-tg="${esc(x.key)}" ${x.enabled ? 'checked' : ''}></label></div>`).join('')
-      : `<div class="empty-st">${icon('puzzle')}<b>Noch keine Erweiterungen</b>Tipp: Starte mit einem Werbeblocker.</div>`;
+      : `<div class="empty-st">${icon('puzzle')}<b>Noch keine Erweiterungen</b>Beliebt: Dark Reader, Bitwarden, Google Übersetzer, Grammarly.</div>`;
+  }
+  async function renderAbCard(body) {
+    const st = await L.adblock.state('').catch(() => null);
+    const card = $('#abCard', body);
+    if (!card || !st) return;
+    const status = st.status === 'ready' ? (st.enabled ? `Aktiv · ${st.total} blockiert seit dem Start` : 'Aus')
+      : st.status === 'loading' ? 'Filterlisten werden geladen …' : 'Filterlisten konnten nicht geladen werden – prüfe die Internetverbindung';
+    card.innerHTML = `<label class="sw"><span>Werbung und Tracker blockieren<small>${esc(status)}</small></span><input type="checkbox" id="abOn" ${st.enabled ? 'checked' : ''}></label>
+      ${st.allowList.length ? `<div class="ab-allow"><small class="muted">Ausgeschaltet auf:</small>${st.allowList.map((h) => `<span class="ab-host" data-noi18n>${esc(h)}<button class="tbtn sm" data-unallow="${esc(h)}" title="Wieder einschalten">${icon('x')}</button></span>`).join('')}</div>` : ''}`;
   }
 
   // Einstellungen-Panel

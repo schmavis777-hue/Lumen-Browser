@@ -29,7 +29,8 @@ Im Ordner `website/` liegt eine Vorstellungsseite für Lumen (Deutsch/Englisch).
 | **Tabs** | Ziehen zum Sortieren, Mittelklick schliesst, Rechtsklick-Menü, Stummschalten, geschlossene Tabs wiederherstellen, Sitzung beim Start wiederherstellen |
 | **Lesezeichen** | Stern im Adressfeld / Strg+D, Lesezeichenleiste, Schnellzugriff auf der Startseite, Verwaltung, Import/Export (HTML aus Chrome, Edge oder Firefox) |
 | **News** | RSS/Atom-Quellen frei wählbar, Kategorien, Karten- oder Listenansicht, Vorschläge zum Hinzufügen (SRF, NZZ, 20 Minuten, tagesschau, heise …) |
-| **Erweiterungen** | Direkt aus dem Chrome Web Store („Zu Lumen hinzufügen“ in der Adresszeile), entpackte Erweiterungen, Popups, Optionen, ein-/ausschalten |
+| **Erweiterungen** | Chrome Web Store wie in Chrome („Hinzufügen“ direkt auf der Store-Seite), automatische Updates, Toolbar-Knöpfe mit Popups und Badges, Kontextmenü-Einträge, `chrome.tabs`/`windows`/`cookies`/`contextMenus`/`scripting`, entpackte Erweiterungen, ein-/ausschalten |
+| **Werbeblocker** | Eingebaut (Ghostery-Engine mit uBlock-/EasyList-Filtern): blockiert Werbung und Tracker, blendet Werbeflächen aus, pro Website abschaltbar, Zähler im Schild-Symbol |
 | **Lumen Player** | YouTube-Videos, Shorts und Playlists auf der Lumen-Bühne: Playlist, Verlauf, Weiterschauen, A-B-Schleife, Tempo, Untertitel, Bildregler, Kinomodus, Ambiente-Licht, Vollbild |
 | **Dateien & PDFs** | Eingebauter PDF-Viewer. PDFs, Bilder, Videos, Musik, Text und HTML öffnen über Menü ⋮ → *Datei öffnen* (Strg+O), per Drag & Drop, durch Einfügen eines Pfads wie `C:\Users\…\Datei.pdf` in die Adresszeile oder direkt aus den Downloads. |
 | **Standard-App** | Lumen meldet sich bei Windows als Browser und PDF-Viewer an (Installer oder Einstellungen → *Standard-Apps*). In den Windows-Einstellungen wählst du Lumen dann für Links und .pdf aus. |
@@ -60,7 +61,8 @@ Dein Desktop-Lumen-Player bleibt unverändert. Diese YouTube-Version liegt nur h
 
 ## Grenzen, die du kennen solltest
 
-- **Erweiterungen:** Electron unterstützt nur einen Teil der Chrome-Erweiterungs-Schnittstellen. Werbeblocker, Inhalts-Skripte, Übersetzer und Dark-Mode-Erweiterungen laufen meist. Erweiterungen, die stark auf Tab-, Lesezeichen- oder Google-Konto-Funktionen bauen, laufen teilweise nicht.
+- **Erweiterungen:** Lumen ergänzt die Chrome-Schnittstellen, die Electron fehlen ([electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)), und holt `runtime.onInstalled`/`onStartup` nach. Nicht verfügbar sind `declarativeNetRequest` (darum laufen Werbeblocker-Erweiterungen wie uBlock Origin Lite nicht – dafür gibt es den eingebauten Werbeblocker), `chrome.bookmarks`, `chrome.history` und Google-Konto-Funktionen (`identity`, Chrome-Sync).
+- **Selbsttest:** `.github/workflows/desktop-selftest.yml` startet Lumen auf GitHub unsichtbar und prüft Erweiterungen (Toolbar-Knopf, Popup, Content-Scripts, Chrome-Schnittstellen, Web-Store-Installation, Neustart) und den Werbeblocker.
 - **Google-Anmeldung:** Google blockiert Anmeldungen in eingebetteten Browsern manchmal („Browser nicht sicher“). Lumen tritt wie Chrome auf, das hilft meistens, aber nicht immer.
 - **Lumen Player:** YouTube läuft über den offiziellen Einbettungs-Player. Manche Videos erlauben das Einbetten nicht. Dann bietet Lumen „Auf YouTube öffnen“ an. Werbung kann vorkommen; mit dem Hand-Knopf (D) klickst du direkt in den YouTube-Player, z. B. auf „Überspringen“.
 - **Equalizer & Visualisierung** gibt es nur im Desktop-Lumen-Player, weil YouTube den Ton nicht zur Bearbeitung freigibt.

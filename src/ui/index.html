@@ -24,6 +24,7 @@
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.4-3.6-8.5s1-5.9 3.6-8.5z"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M7 3.8h10a1 1 0 0 1 1 1v15.4l-6-3.9-6 3.9V4.8a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 19 6v5.6c0 4.3-2.9 7.8-7 9.2-4.1-1.4-7-4.9-7-9.2V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
   <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9 4.5a2 2 0 0 1 4 0V6h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 0 0 0 4H18v4a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V20H5a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H4V7a1 1 0 0 1 1-1h4z"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.7 7.7 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></symbol>
@@ -85,7 +86,11 @@
       <div id="omniSug" class="sug" role="listbox"></div>
     </div>
 
-    <div id="extBar"></div>
+    <div id="extBar">
+      <button class="tbtn" id="abBtn" title="Werbeblocker" aria-label="Werbeblocker"><svg class="i"><use href="#i-shield"/></svg><span id="abBadge" hidden></span></button>
+      <browser-action-list id="extActions" partition="persist:lumen" alignment="bottom left"></browser-action-list>
+      <button class="tbtn" id="extMgr" title="Erweiterungen" aria-label="Erweiterungen"><svg class="i"><use href="#i-puzzle"/></svg></button>
+    </div>
     <button class="tbtn" id="playerBtn" title="Lumen Player (Strg+Shift+Y)" aria-label="Lumen Player"><svg class="i"><use href="#i-lumen"/></svg></button>
     <button class="tbtn" id="dlBtn" title="Downloads (Strg+J)" aria-label="Downloads"><svg class="i"><use href="#i-download"/></svg><span id="dlBadge" hidden></span></button>
     <button class="tbtn" id="bmBtn" title="Lesezeichen (Strg+Shift+O)" aria-label="Lesezeichen"><svg class="i"><use href="#i-book"/></svg></button>

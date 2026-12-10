@@ -1,0 +1,61 @@
+# Startet Lumen (Electron) unsichtbar unter Linux und prüft Erweiterungen und Werbeblocker:
+# Chrome-Schnittstellen (tabs, action, contextMenus, scripting, storage …), Toolbar-Knopf,
+# Popup, Chrome-Web-Store-Installation und das Blockieren von Werbung.
+name: Desktop-Selbsttest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ext-*']
+    paths:
+      - 'src/main/**'
+      - 'src/ui/**'
+      - 'package.json'
+      - '.github/workflows/desktop-selftest.yml'
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Systempakete
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libnss3 libxss1 libgtk-3-0 > /dev/null
+          sudo apt-get install -y -qq libasound2t64 > /dev/null || sudo apt-get install -y -qq libasound2 > /dev/null
+      - name: npm install
+        run: npm install --no-audit --no-fund
+      - name: Chromium-Sandbox aktivieren (wie unter Windows)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          [ -f node_modules/electron/install.js ] && node node_modules/electron/install.js || true
+          xvfb-run -a npx electron --version || true
+          SB=$(find node_modules/electron -name chrome-sandbox -type f | head -1)
+          echo "chrome-sandbox: $SB"
+          sudo chown root:root "$SB"
+          sudo chmod 4755 "$SB"
+      - name: Lumen starten und testen
+        env:
+          LUMEN_SELFTEST: ${{ github.workspace }}/selftest.json
+          ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
+        run: |
+          set +e
+          timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -v -E "dbus|Fontconfig|libva|viz_main|gpu_init|ERROR:bus" | tail -150
+          code=${PIPESTATUS[0]}
+          echo "---- Ergebnis ----"
+          cat selftest.json || echo "keine Ergebnisdatei"
+          echo "==== Neustart ===="
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest2.json LUMEN_SELFTEST_PHASE=2 timeout 180 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep "selftest\]" | tail -40
+          code2=${PIPESTATUS[0]}
+          cat selftest2.json || echo "keine Ergebnisdatei"
+          [ $code -eq 0 ] && [ $code2 -eq 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-result
+          path: selftest*.json
+          if-no-files-found: ignore

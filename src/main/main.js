@@ -1,11 +1,12 @@
 'use strict';
 const {
-  app, BrowserWindow, session, ipcMain, Menu, clipboard, shell, dialog
+  app, BrowserWindow, session, ipcMain, Menu, MenuItem, clipboard, shell, dialog
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const store = require('./store');
-const ext = require('./extensions');
+const ext = require('./extensions'); // vor app.ready laden (registriert crx://)
+const adblock = require('./adblock');
 const passwords = require('./passwords');
 const defaults = require('./defaults');
 const YT = require('../shared/yt');
@@ -24,6 +25,8 @@ const PLAT = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64'
   : process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64';
 const UA = `Mozilla/5.0 (${PLAT}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 app.userAgentFallback = UA;
+// Nur für den automatischen Selbsttest: Test-Domain auf den lokalen Test-Server umleiten
+if (process.env.LUMEN_SELFTEST) app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.lumen-test.com 127.0.0.1');
 
 // ---------- Google-Anmeldung ----------
 // Google sperrt Anmeldungen in eingebetteten Chromium-Browsern (Electron) mit "Browser nicht sicher".
@@ -61,6 +64,11 @@ app.on('child-process-gone', (_e, d) => logError('child-process-gone', d));
 // ---------- Sprache (Deutsch / English) für Menüs und Dialoge des Hauptprozesses ----------
 const isEN = () => ((store.data.settings || {}).lang === 'en');
 const MAIN_EN = {
+  'Ablehnen': 'Deny', 'Hinzufügen': 'Add', 'Abbrechen': 'Cancel',
+  'Erweiterung hinzufügen': 'Add extension', '„%s“ zu Lumen hinzufügen?': 'Add “%s” to Lumen?',
+  'Berechtigungen:': 'Permissions:', '„%s“ möchte zusätzliche Berechtigungen': '“%s” wants additional permissions',
+  'Keine gültige Erweiterungs-ID gefunden. Füge den Link aus dem Chrome Web Store ein.': 'No valid extension ID found. Paste the link from the Chrome Web Store.',
+  'Im gewählten Ordner liegt kein manifest.json.': 'The selected folder has no manifest.json.',
   'Link in neuem Tab öffnen': 'Open link in new tab', 'Link im Hintergrund-Tab öffnen': 'Open link in background tab',
   '▶  Im Lumen Player abspielen': '▶  Play in Lumen Player', 'Zur Lumen-Warteschlange hinzufügen': 'Add to Lumen queue',
   'Link-Adresse kopieren': 'Copy link address', 'Bild in neuem Tab öffnen': 'Open image in new tab',
@@ -264,8 +272,15 @@ function contextMenu(wc, p) {
     );
     sep();
   }
-  tpl.push({ label: 'Untersuchen', click: () => wc.inspectElement(p.x, p.y) });
-  Menu.buildFromTemplate(localizeMenu(tpl)).popup({ window: win });
+  const menu = Menu.buildFromTemplate(localizeMenu(tpl));
+  // Kontextmenü-Einträge von Erweiterungen (chrome.contextMenus)
+  const extItems = isPlayer ? [] : ext.contextItems(wc, p);
+  if (extItems.length) {
+    extItems.forEach((it) => menu.append(it));
+    menu.append(new MenuItem({ type: 'separator' }));
+  }
+  menu.append(new MenuItem({ label: tt('Untersuchen'), click: () => wc.inspectElement(p.x, p.y) }));
+  menu.popup({ window: win });
 }
 
 // ---------- Tastenkürzel (auch wenn eine Webseite den Fokus hat) ----------
@@ -349,6 +364,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      sandbox: false, // Preload braucht das Modul für die Erweiterungs-Knöpfe (<browser-action-list>)
       spellcheck: true
     }
   });
@@ -364,9 +380,12 @@ function createWindow() {
     wp.nodeIntegrationInSubFrames = false;
     wp.plugins = true; // eingebauter PDF-Viewer von Chromium
     wp.contextIsolation = true;
+    wp.sandbox = true; // nötig für die Erweiterungs-Schnittstellen in Webseiten
     if (params.partition !== PARTITION && params.partition !== PLAYER_PARTITION) e.preventDefault();
     if (params.src && !/^(https?:|chrome-extension:|about:|data:|view-source:|file:)/i.test(params.src)) e.preventDefault();
   });
+  // Jeder Webseiten-Tab wird für Erweiterungen sichtbar (chrome.tabs)
+  win.webContents.on('did-attach-webview', (_e, wc) => ext.addTab(wc, win));
   win.webContents.on('will-navigate', (e) => e.preventDefault()); // Oberfläche selbst nie wegnavigieren
   win.webContents.on('context-menu', (_e, p) => {
     if (!p.isEditable) return;
@@ -461,7 +480,14 @@ function registerIpc() {
   });
   ipcMain.handle('ext:toggle', (_e, key, on) => ext.toggle(key, on));
   ipcMain.handle('ext:remove', (_e, key) => ext.remove(key));
-  ipcMain.handle('ext:popup', (_e, key, rect) => (win ? ext.openPopup(key, win, rect) : false));
+  ipcMain.handle('ext:update', () => ext.updateAll());
+  ipcMain.on('ext:select', (_e, wcId) => ext.selectTab(wcId));
+  ipcMain.on('ext:tab-ready', (_e, req, wcId) => ext.tabReady(req, wcId));
+
+  ipcMain.handle('adblock:state', (_e, url) => adblock.state(url));
+  ipcMain.handle('adblock:count', (_e, wcId) => adblock.count(wcId));
+  ipcMain.handle('adblock:enable', (_e, on) => adblock.setEnabled(on));
+  ipcMain.handle('adblock:allow', (_e, host, allow) => adblock.setAllowed(host, allow));
 
   ipcMain.handle('win:isFullscreen', () => (win ? win.isFullScreen() : false));
   ipcMain.handle('win:toggleFullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });
@@ -525,8 +551,18 @@ app.whenReady().then(async () => {
   setupPlayerProtocol(playerSes);
   registerIpc();
   passwords.init({ getWin: () => win, browseSes, send });
-  await ext.init([browseSes, playerSes], app.getPath('userData')).catch((e) => console.error('[ext]', e));
+  ext.bindUi({
+    create: (d) => send('ext:create-tab', d),
+    select: (wcId) => send('ext:select-tab', wcId),
+    remove: (wcId) => send('ext:remove-tab', wcId)
+  });
+  await ext.init({
+    session: browseSes, uiSession: session.defaultSession, userData: app.getPath('userData'),
+    getWin: () => win, send, tt
+  }).catch((e) => console.error('[ext]', e));
+  adblock.init({ session: browseSes, userData: app.getPath('userData'), send }).catch((e) => console.error('[adblock]', e));
   createWindow();
+  if (process.env.LUMEN_SELFTEST) require('./selftest').run({ getWin: () => win, browseSes, ext, adblock });
   const startUrls = defaults.urlsFromArgs(process.argv).concat(pendingOpen.splice(0));
   if (startUrls.length) win.webContents.once('did-finish-load', () => setTimeout(() => startUrls.forEach((url) => send('tab:open', { url, active: true })), 300));
 });

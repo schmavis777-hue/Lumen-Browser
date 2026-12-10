@@ -2,7 +2,11 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
-const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen', 'pw:offer']);
+
+// <browser-action-list>: Toolbar-Knöpfe der Erweiterungen (Popups, Badges, Rechtsklick-Menü)
+try { require('electron-chrome-extensions/browser-action').injectBrowserAction(); } catch (e) { console.error('[ext] browser-action', e); }
+const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen', 'pw:offer',
+  'ext:changed', 'ext:create-tab', 'ext:select-tab', 'ext:remove-tab', 'adblock:count', 'adblock:changed']);
 
 contextBridge.exposeInMainWorld('lumen', {
   platform: process.platform,
@@ -22,7 +26,15 @@ contextBridge.exposeInMainWorld('lumen', {
     unpacked: () => inv('ext:unpacked'),
     toggle: (key, on) => inv('ext:toggle', key, on),
     remove: (key) => inv('ext:remove', key),
-    popup: (key, rect) => inv('ext:popup', key, rect)
+    update: () => inv('ext:update'),
+    select: (wcId) => ipcRenderer.send('ext:select', wcId),
+    tabReady: (req, wcId) => ipcRenderer.send('ext:tab-ready', req, wcId)
+  },
+  adblock: {
+    state: (url) => inv('adblock:state', url),
+    count: (wcId) => inv('adblock:count', wcId),
+    enable: (on) => inv('adblock:enable', on),
+    allow: (host, allow) => inv('adblock:allow', host, allow)
   },
   win: {
     isFullscreen: () => inv('win:isFullscreen'),

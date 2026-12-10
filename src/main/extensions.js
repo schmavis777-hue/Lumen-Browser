@@ -1,30 +1,95 @@
 'use strict';
-// Chrome-Erweiterungen: Installation aus dem Chrome Web Store (CRX), entpackt laden, Popups öffnen
+// Chrome-Erweiterungen
+// - electron-chrome-extensions ergänzt die Chrome-Schnittstellen, die Electron selbst nicht hat
+//   (chrome.tabs, chrome.windows, chrome.action mit Popups und Badges, chrome.contextMenus,
+//   chrome.webNavigation, chrome.cookies, chrome.notifications, chrome.commands …)
+// - electron-chrome-web-store macht den Chrome Web Store benutzbar: "Hinzufügen" direkt auf der
+//   Store-Seite, Installation per ID/Link und automatische Updates.
+// Lumen selbst merkt sich nur, welche Erweiterungen ausgeschaltet sind, und verwaltet entpackte.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { BrowserWindow } = require('electron');
-const AdmZip = require('adm-zip');
+const { dialog, ipcMain, webContents: WC } = require('electron');
+// Muss vor app.ready geladen werden (registriert das crx://-Schema für die Toolbar-Icons)
+const { ElectronChromeExtensions } = require('electron-chrome-extensions');
+const cws = require('electron-chrome-web-store');
 const store = require('./store');
 
-let sessions = [];
-let mainSes = null;
+let ses = null;
 let dir = null;
-let popupWin = null;
+let crx = null;
+let getWin = () => null;
+let send = () => {};
+let tt = (s) => s;
+let ui = null; // Callbacks der Oberfläche (Tabs anlegen/wählen/schliessen)
+const pendingTabs = new Map();
+let reqSeq = 0;
 
-const api = (s) => s.extensions || s; // Electron >= 35: session.extensions, älter: session.*
-
+const api = () => ses.extensions || ses;
 function stripBom(s) { return s.replace(/^﻿/, ''); }
+function readManifest(p) { return JSON.parse(stripBom(fs.readFileSync(path.join(p, 'manifest.json'), 'utf8'))); }
+function data() {
+  if (!store.data.extensions || typeof store.data.extensions !== 'object') store.data.extensions = {};
+  if (!Array.isArray(store.data.extDisabled)) store.data.extDisabled = [];
+  if (!store.data.extState || typeof store.data.extState !== 'object') store.data.extState = {};
+  return store.data;
+}
 
-function readManifest(p) {
-  return JSON.parse(stripBom(fs.readFileSync(path.join(p, 'manifest.json'), 'utf8')));
+// ---------- Lebenszyklus (onInstalled / onStartup / Kontextmenüs merken), siehe ext-preload.js ----------
+const startedThisRun = new Set();
+function lifecycleStart(id, version) {
+  if (typeof id !== 'string' || !/^[a-p]{32}$/.test(id)) return null;
+  const st = data().extState[id] || null;
+  let reason = null;
+  let previousVersion = null;
+  if (!st) reason = 'install';
+  else if (st.version !== version) { reason = 'update'; previousVersion = st.version; }
+  const first = !startedThisRun.has(id);
+  startedThisRun.add(id);
+  data().extState[id] = { version: String(version || ''), menus: reason ? [] : (st && st.menus) || [] };
+  store.save();
+  if (reason) return { reason, previousVersion };
+  return first ? { menus: (st && st.menus) || [], startup: true } : {};
+}
+function lifecycleMenus(id, list) {
+  if (typeof id !== 'string' || !data().extState[id] || !Array.isArray(list)) return;
+  data().extState[id].menus = list.slice(0, 200);
+  store.save();
+}
+const hookedWorkers = new WeakSet();
+function setupLifecycle() {
+  // MV2-Hintergrundseiten (Frames) melden sich über ipcMain, Service Worker über ihr eigenes ipc
+  const fromExt = (wc, id) => { try { return wc.session === ses && new URL(wc.getURL()).hostname === id; } catch (_) { return false; } };
+  ipcMain.handle('lumen-ext:start', (e, id, version) => (fromExt(e.sender, id) ? lifecycleStart(id, version) : null));
+  ipcMain.on('lumen-ext:menus', (e, id, list) => { if (fromExt(e.sender, id)) lifecycleMenus(id, list); });
+  ses.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
+    if (runningStatus !== 'starting') return;
+    let sw = null;
+    try { sw = ses.serviceWorkers.getWorkerFromVersionID(versionId); } catch (_) { return; }
+    if (!sw || hookedWorkers.has(sw) || !String(sw.scope).startsWith('chrome-extension://')) return;
+    hookedWorkers.add(sw);
+    const own = (id) => { try { return new URL(sw.scope).hostname === id; } catch (_) { return false; } };
+    sw.ipc.handle('lumen-ext:start', (_e, id, version) => (own(id) ? lifecycleStart(id, version) : null));
+    sw.ipc.on('lumen-ext:menus', (_e, id, list) => { if (own(id)) lifecycleMenus(id, list); });
+  });
+  const pre = path.join(__dirname, 'ext-preload.js');
+  ses.registerPreloadScript({ id: 'lumen-ext-sw', type: 'service-worker', filePath: pre });
+  ses.registerPreloadScript({ id: 'lumen-ext-frame', type: 'frame', filePath: pre });
+}
+const isDisabled = (id) => data().extDisabled.includes(id);
+function setDisabled(id, off) {
+  const d = data();
+  d.extDisabled = d.extDisabled.filter((x) => x !== id);
+  if (off) d.extDisabled.push(id);
+  store.save();
 }
 
 function localize(p, m, s) {
   if (typeof s !== 'string') return s || '';
   const mm = /^__MSG_(.+)__$/.exec(s);
   if (!mm) return s;
-  const locales = ['de', 'de_CH', m.default_locale, 'en', 'en_US'].filter(Boolean);
+  const en = (store.data.settings || {}).lang === 'en';
+  const locales = (en ? ['en', 'en_US', 'en_GB'] : ['de', 'de_CH', 'de_DE']).concat([m.default_locale, 'en', 'en_US']).filter(Boolean);
   for (const l of locales) {
     try {
       const msgs = JSON.parse(stripBom(fs.readFileSync(path.join(p, '_locales', l, 'messages.json'), 'utf8')));
@@ -50,207 +115,266 @@ function iconData(p, m) {
   } catch (_) { return null; }
 }
 
-async function loadEntry(key) {
-  const e = store.data.extensions[key];
-  if (!e) throw new Error('Unbekannte Erweiterung');
-  e.error = null;
-  let id = null;
-  for (const s of sessions) {
+const verCmp = (a, b) => {
+  const pa = String(a).split(/[._]/).map(Number), pb = String(b).split(/[._]/).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
+};
+
+// Store-Erweiterungen liegen in <dir>/<id>/<version>_0/
+function discoverStore() {
+  const out = {};
+  let ids = [];
+  try { ids = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[a-p]{32}$/.test(e.name)).map((e) => e.name); } catch (_) { return out; }
+  for (const id of ids) {
+    let best = null;
     try {
-      const ext = await api(s).loadExtension(e.path, { allowFileAccess: true });
-      if (s === mainSes) id = ext.id;
-    } catch (err) {
-      if (s === mainSes) { e.error = String(err && err.message || err); throw err; }
-    }
-  }
-  e.id = id;
-  store.save();
-  return id;
-}
-
-function unloadEntry(key) {
-  const e = store.data.extensions[key];
-  if (!e || !e.id) return;
-  for (const s of sessions) { try { api(s).removeExtension(e.id); } catch (_) { /* egal */ } }
-}
-
-async function init(sesList, userData) {
-  sessions = sesList;
-  mainSes = sesList[0];
-  dir = path.join(userData, 'extensions');
-  fs.mkdirSync(dir, { recursive: true });
-  for (const [key, e] of Object.entries(store.data.extensions)) {
-    if (!fs.existsSync(path.join(e.path || '', 'manifest.json'))) { e.error = 'Ordner nicht gefunden'; continue; }
-    if (e.enabled) await loadEntry(key).catch(() => {});
-  }
-}
-
-function list() {
-  return Object.entries(store.data.extensions).map(([key, e]) => {
-    let m = {};
-    try { m = readManifest(e.path); } catch (_) { /* fehlt */ }
-    const action = m.action || m.browser_action || m.page_action || {};
-    return {
-      key,
-      id: e.id || null,
-      enabled: !!e.enabled,
-      source: e.source,
-      storeId: e.storeId || null,
-      error: e.error || null,
-      name: localize(e.path, m, m.name) || key,
-      description: localize(e.path, m, m.description) || '',
-      version: m.version || '',
-      mv: m.manifest_version || null,
-      icon: iconData(e.path, m),
-      popup: action.default_popup || null,
-      title: localize(e.path, m, action.default_title) || null,
-      options: (m.options_ui && m.options_ui.page) || m.options_page || null
-    };
-  });
-}
-
-// ---------- CRX lesen ----------
-function readVarint(b, o) {
-  let r = 0, s = 0, x;
-  do { x = b[o++]; r += (x & 0x7f) * Math.pow(2, s); s += 7; } while (x & 0x80 && o < b.length);
-  return [r, o];
-}
-function protoFields(b) {
-  const out = [];
-  let o = 0;
-  while (o < b.length) {
-    let tag; [tag, o] = readVarint(b, o);
-    const f = Math.floor(tag / 8), wt = tag & 7;
-    if (wt === 2) { let l; [l, o] = readVarint(b, o); out.push([f, b.subarray(o, o + l)]); o += l; }
-    else if (wt === 0) { [, o] = readVarint(b, o); }
-    else if (wt === 5) o += 4;
-    else if (wt === 1) o += 8;
-    else break;
+      for (const v of fs.readdirSync(path.join(dir, id), { withFileTypes: true })) {
+        if (!v.isDirectory() || !fs.existsSync(path.join(dir, id, v.name, 'manifest.json'))) continue;
+        if (!best || verCmp(v.name, best) > 0) best = v.name;
+      }
+    } catch (_) { /* kaputt */ }
+    if (best) out[id] = path.join(dir, id, best);
   }
   return out;
 }
-function idFromKey(k) {
-  return crypto.createHash('sha256').update(k).digest('hex').slice(0, 32)
-    .split('').map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
-}
-function parseCrx(buf, expectedId) {
-  if (buf.toString('ascii', 0, 4) !== 'Cr24') {
-    if (buf.readUInt32LE(0) === 0x04034b50) return { zip: buf, publicKey: null };
-    throw new Error('Unbekanntes Paketformat – ist die Erweiterung noch im Store verfügbar?');
-  }
-  const ver = buf.readUInt32LE(4);
-  if (ver === 2) {
-    const kl = buf.readUInt32LE(8), sl = buf.readUInt32LE(12);
-    return { publicKey: buf.subarray(16, 16 + kl), zip: buf.subarray(16 + kl + sl) };
-  }
-  if (ver === 3) {
-    const hl = buf.readUInt32LE(8);
-    const header = buf.subarray(12, 12 + hl);
-    let publicKey = null;
+
+// Frühere Lumen-Versionen legten Store-Erweiterungen direkt in <dir>/<id>/ ab.
+// Für die automatischen Updates braucht es das Chrome-Layout <id>/<version>_0/.
+function migrateOldLayout() {
+  const d = data();
+  for (const [key, e] of Object.entries(d.extensions)) {
+    if (e.source !== 'store' || !e.storeId) continue;
+    const old = path.join(dir, e.storeId);
     try {
-      const keys = protoFields(header).filter(([f]) => f === 2)
-        .map(([, v]) => (protoFields(v).find(([f]) => f === 1) || [])[1]).filter(Boolean);
-      publicKey = keys.find((k) => idFromKey(k) === expectedId) || null;
-    } catch (_) { publicKey = null; }
-    return { publicKey, zip: buf.subarray(12 + hl) };
+      if (fs.existsSync(path.join(old, 'manifest.json'))) {
+        const ver = (readManifest(old).version || '0') + '_0';
+        const tmp = path.join(dir, e.storeId + '.migrate');
+        fs.rmSync(tmp, { recursive: true, force: true });
+        fs.renameSync(old, tmp);
+        fs.mkdirSync(old, { recursive: true });
+        fs.renameSync(tmp, path.join(old, ver));
+      }
+    } catch (err) { console.error('[ext] migrate', err); }
+    if (e.enabled === false) setDisabled(e.storeId, true);
+    delete d.extensions[key];
   }
-  throw new Error('CRX-Version ' + ver + ' wird nicht unterstützt');
+  store.save();
+}
+
+async function loadPath(p, opts) {
+  return api().loadExtension(p, { allowFileAccess: true, ...(opts || {}) });
+}
+
+async function startWorker(ext) {
+  // MV3-Hintergrund (Service Worker) sofort starten, damit Toolbar-Knopf und Kontextmenü da sind
+  try {
+    const m = ext.manifest || {};
+    if (m.manifest_version === 3 && m.background && m.background.service_worker) {
+      await ses.serviceWorkers.startWorkerForScope(ext.url);
+    }
+  } catch (err) { console.warn('[ext] worker', ext.name, err && err.message); }
+}
+
+// ---------- Start ----------
+async function init(o) {
+  ses = o.session;
+  getWin = o.getWin;
+  send = o.send;
+  tt = o.tt || tt;
+  dir = path.join(o.userData, 'extensions');
+  fs.mkdirSync(dir, { recursive: true });
+  data();
+
+  crx = new ElectronChromeExtensions({
+    session: ses,
+    createTab: (details) => createTab(details),
+    selectTab: (tab) => { if (ui) ui.select(tab.id); },
+    removeTab: (tab) => { if (ui) ui.remove(tab.id); },
+    createWindow: async (details) => {
+      // Lumen hat ein Fenster mit Tabs: neue "Fenster" werden zu Tabs
+      const urls = [].concat(details.url || []);
+      for (const u of urls.length ? urls : ['about:blank']) await createTab({ url: u, active: details.focused !== false });
+      return getWin();
+    },
+    removeWindow: () => {},
+    requestPermissions: async (extension, permissions) => {
+      const w = getWin();
+      const list = [].concat(permissions.permissions || [], permissions.origins || []).join(', ');
+      const r = await dialog.showMessageBox(w, {
+        type: 'question', buttons: [tt('Erlauben'), tt('Ablehnen')], defaultId: 0, cancelId: 1,
+        title: extension.name, message: tt('„%s“ möchte zusätzliche Berechtigungen').replace('%s', extension.name), detail: list
+      });
+      return r.response === 0;
+    }
+  });
+  o.uiSession && ElectronChromeExtensions.handleCRXProtocol(o.uiSession);
+  setupLifecycle(); // nach electron-chrome-extensions, damit chrome.contextMenus schon da ist
+
+  ses.extensions.on('extension-loaded', (_e, ext) => { send('ext:changed'); startWorker(ext); });
+  ses.extensions.on('extension-unloaded', () => send('ext:changed'));
+
+  migrateOldLayout();
+
+  await cws.installChromeWebStore({
+    session: ses,
+    extensionsPath: dir,
+    loadExtensions: false, // Lumen lädt selbst (ausgeschaltete bleiben aus)
+    autoUpdate: true,
+    minimumManifestVersion: 2,
+    beforeInstall: async (d) => {
+      const w = getWin();
+      const perms = [].concat((d.manifest && d.manifest.permissions) || [], (d.manifest && d.manifest.host_permissions) || []);
+      const r = await dialog.showMessageBox(w, {
+        type: 'question', buttons: [tt('Hinzufügen'), tt('Abbrechen')], defaultId: 0, cancelId: 1,
+        title: tt('Erweiterung hinzufügen'),
+        message: tt('„%s“ zu Lumen hinzufügen?').replace('%s', d.localizedName || d.id),
+        detail: perms.length ? tt('Berechtigungen:') + ' ' + perms.join(', ') : '',
+        icon: d.icon
+      });
+      if (r.response === 0) setDisabled(d.id, false);
+      return { action: r.response === 0 ? 'allow' : 'deny' };
+    }
+  });
+
+  for (const [id, p] of Object.entries(discoverStore())) {
+    if (isDisabled(id)) continue;
+    try { await loadPath(p); } catch (err) { console.error('[ext] load', id, err && err.message); }
+  }
+  for (const e of Object.values(data().extensions)) {
+    if (e.source !== 'unpacked' || e.enabled === false) continue;
+    if (!fs.existsSync(path.join(e.path || '', 'manifest.json'))) { e.error = 'Ordner nicht gefunden'; continue; }
+    try { const x = await loadPath(e.path); e.id = x.id; e.error = null; } catch (err) { e.error = String(err && err.message || err); }
+  }
+  store.save();
+}
+
+// ---------- Tabs (Verbindung zur Oberfläche) ----------
+function bindUi(callbacks) { ui = callbacks; }
+
+function addTab(wc, win) {
+  if (!crx || wc.session !== ses) return;
+  try { crx.addTab(wc, win); } catch (err) { console.error('[ext] addTab', err); }
+}
+function selectTab(wcId) {
+  const wc = WC.fromId(wcId);
+  if (crx && wc && !wc.isDestroyed() && wc.session === ses) { try { crx.selectTab(wc); } catch (_) { /* egal */ } }
+}
+
+function createTab(details) {
+  return new Promise((resolve, reject) => {
+    const req = ++reqSeq;
+    const timer = setTimeout(() => { pendingTabs.delete(req); reject(new Error('Tab konnte nicht erstellt werden')); }, 15000);
+    pendingTabs.set(req, (wcId) => {
+      clearTimeout(timer);
+      pendingTabs.delete(req);
+      const wc = WC.fromId(wcId);
+      const w = getWin();
+      if (!wc || !w) return reject(new Error('Tab nicht gefunden'));
+      addTab(wc, w);
+      resolve([wc, w]);
+    });
+    if (!ui) return reject(new Error('Oberfläche nicht bereit'));
+    ui.create({ req, url: details.url || 'about:blank', active: details.active !== false });
+  });
+}
+function tabReady(req, wcId) { const fn = pendingTabs.get(req); if (fn) fn(wcId); }
+
+function contextItems(wc, params) {
+  if (!crx || wc.session !== ses) return [];
+  try { return crx.getContextMenuItems(wc, params) || []; } catch (_) { return []; }
+}
+
+// ---------- Liste & Verwaltung ----------
+function entry(p, extra) {
+  let m = {};
+  try { m = readManifest(p); } catch (_) { /* fehlt */ }
+  return {
+    name: localize(p, m, m.name) || extra.key,
+    description: localize(p, m, m.description) || '',
+    version: m.version || '',
+    mv: m.manifest_version || null,
+    icon: iconData(p, m),
+    options: (m.options_ui && m.options_ui.page) || m.options_page || null,
+    ...extra
+  };
+}
+
+function list() {
+  const loaded = new Map(api().getAllExtensions().map((x) => [x.id, x]));
+  const out = [];
+  for (const [id, p] of Object.entries(discoverStore())) {
+    out.push(entry(p, { key: id, id: loaded.has(id) ? id : null, enabled: !isDisabled(id), source: 'store', storeId: id, error: null }));
+  }
+  for (const [key, e] of Object.entries(data().extensions)) {
+    if (e.source !== 'unpacked') continue;
+    out.push(entry(e.path, { key, id: e.id && loaded.has(e.id) ? e.id : null, enabled: e.enabled !== false, source: 'unpacked', error: e.error || null }));
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function installFromStore(input) {
   const m = /([a-p]{32})/.exec(String(input || ''));
-  if (!m) throw new Error('Keine gültige Erweiterungs-ID gefunden. Füge den Link aus dem Chrome Web Store ein.');
+  if (!m) throw new Error(tt('Keine gültige Erweiterungs-ID gefunden. Füge den Link aus dem Chrome Web Store ein.'));
   const id = m[1];
-  const url = 'https://clients2.google.com/service/update2/crx?response=redirect' +
-    `&prodversion=${process.versions.chrome}&acceptformat=crx2,crx3` +
-    `&x=id%3D${id}%26installsource%3Dondemand%26uc`;
-  const r = await mainSes.fetch(url);
-  if (!r.ok) throw new Error('Download fehlgeschlagen (HTTP ' + r.status + ')');
-  const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length < 64) throw new Error('Leere Antwort – die Erweiterung ist evtl. nicht (mehr) im Store verfügbar.');
-  const { zip, publicKey } = parseCrx(buf, id);
-
-  const key = 'store-' + id;
-  const target = path.join(dir, id);
-  if (store.data.extensions[key]) unloadEntry(key);
-  fs.rmSync(target, { recursive: true, force: true });
-  fs.mkdirSync(target, { recursive: true });
-  new AdmZip(zip).extractAllTo(target, true);
-  // Chrome-interne Signaturdaten – beim Laden als entpackte Erweiterung nicht erlaubt
-  fs.rmSync(path.join(target, '_metadata'), { recursive: true, force: true });
-
-  let man;
-  try { man = readManifest(target); } catch (_) { throw new Error('Das Paket enthält kein gültiges manifest.json.'); }
-  if (publicKey && !man.key) {
-    // Gleiche ID wie im Chrome Web Store behalten
-    man.key = publicKey.toString('base64');
-    fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify(man, null, 2));
-  }
-  store.data.extensions[key] = { path: target, enabled: true, source: 'store', storeId: id, installed: Date.now() };
-  store.save();
-  await loadEntry(key);
-  return list().find((x) => x.key === key);
+  setDisabled(id, false);
+  const loadedBefore = api().getExtension(id);
+  if (loadedBefore) return list().find((x) => x.key === id);
+  const existing = discoverStore()[id];
+  if (existing) await loadPath(existing);
+  else await cws.installExtension(id, { session: ses, extensionsPath: dir, loadExtensionOptions: { allowFileAccess: true } });
+  return list().find((x) => x.key === id);
 }
 
 async function loadUnpacked(folder) {
-  if (!folder || !fs.existsSync(path.join(folder, 'manifest.json'))) throw new Error('Im gewählten Ordner liegt kein manifest.json.');
+  if (!folder || !fs.existsSync(path.join(folder, 'manifest.json'))) throw new Error(tt('Im gewählten Ordner liegt kein manifest.json.'));
   const key = 'local-' + crypto.createHash('sha1').update(folder).digest('hex').slice(0, 12);
-  if (store.data.extensions[key]) unloadEntry(key);
-  store.data.extensions[key] = { path: folder, enabled: true, source: 'unpacked', installed: Date.now() };
+  const old = data().extensions[key];
+  if (old && old.id) { try { api().removeExtension(old.id); } catch (_) { /* egal */ } }
+  const e = { path: folder, enabled: true, source: 'unpacked', installed: Date.now() };
+  data().extensions[key] = e;
+  try { const x = await loadPath(folder); e.id = x.id; e.error = null; } catch (err) { e.error = String(err && err.message || err); store.save(); throw err; }
   store.save();
-  await loadEntry(key);
   return list().find((x) => x.key === key);
 }
 
 async function toggle(key, on) {
-  const e = store.data.extensions[key];
-  if (!e) return list();
-  e.enabled = !!on;
-  if (on) await loadEntry(key).catch(() => {}); else unloadEntry(key);
+  const un = data().extensions[key];
+  if (un) {
+    un.enabled = !!on;
+    if (on) { try { const x = await loadPath(un.path); un.id = x.id; un.error = null; } catch (err) { un.error = String(err && err.message || err); } }
+    else if (un.id) { try { api().removeExtension(un.id); } catch (_) { /* egal */ } }
+    store.save();
+    return list();
+  }
+  setDisabled(key, !on);
+  if (on) {
+    const p = discoverStore()[key];
+    if (p && !api().getExtension(key)) await loadPath(p).catch((err) => console.error('[ext]', err));
+  } else if (api().getExtension(key)) {
+    api().removeExtension(key);
+  }
+  return list();
+}
+
+async function remove(key) {
+  const un = data().extensions[key];
+  if (un) {
+    if (un.id) { try { api().removeExtension(un.id); } catch (_) { /* egal */ } }
+    delete data().extensions[key];
+  } else {
+    await cws.uninstallExtension(key, { session: ses, extensionsPath: dir }).catch(() => {});
+    delete data().extState[key];
+    fs.rmSync(path.join(dir, key), { recursive: true, force: true });
+    setDisabled(key, false);
+  }
   store.save();
   return list();
 }
 
-function remove(key) {
-  const e = store.data.extensions[key];
-  if (!e) return list();
-  unloadEntry(key);
-  if (e.source === 'store' && e.path && e.path.startsWith(dir)) fs.rmSync(e.path, { recursive: true, force: true });
-  delete store.data.extensions[key];
-  store.save();
+async function updateAll() {
+  await cws.updateExtensions(ses);
   return list();
 }
 
-function openPopup(key, parent, rect) {
-  const e = store.data.extensions[key];
-  const info = list().find((x) => x.key === key);
-  if (!e || !e.id || !info || !info.popup) return false;
-  if (popupWin && !popupWin.isDestroyed()) popupWin.close();
-  const cb = parent.getContentBounds();
-  const place = (w, h) => ({
-    x: Math.round(Math.max(cb.x, cb.x + rect.right - w)),
-    y: Math.round(cb.y + rect.bottom + 6),
-    width: w, height: h
-  });
-  const w = new BrowserWindow({
-    ...place(360, 480),
-    parent, frame: false, resizable: false, show: false, skipTaskbar: true,
-    backgroundColor: '#ffffff',
-    webPreferences: { session: mainSes, contextIsolation: true, nodeIntegration: false }
-  });
-  popupWin = w;
-  w.loadURL(`chrome-extension://${e.id}/${info.popup.replace(/^\//, '')}`).catch(() => {});
-  w.webContents.once('did-finish-load', async () => {
-    await new Promise((r) => setTimeout(r, 120));
-    try {
-      const [W, H] = await w.webContents.executeJavaScript(
-        '[Math.ceil(document.documentElement.scrollWidth),Math.ceil(document.documentElement.scrollHeight)]');
-      w.setBounds(place(Math.min(800, Math.max(220, W)), Math.min(600, Math.max(80, H))));
-    } catch (_) { /* Standardgrösse */ }
-    if (!w.isDestroyed()) w.show();
-  });
-  w.on('blur', () => { if (!w.isDestroyed()) w.close(); });
-  return true;
-}
-
-module.exports = { init, list, installFromStore, loadUnpacked, toggle, remove, openPopup };
+module.exports = { init, bindUi, addTab, selectTab, tabReady, contextItems, list, installFromStore, loadUnpacked, toggle, remove, updateAll };

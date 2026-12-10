@@ -62,10 +62,56 @@ jobs:
           LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest3.json LUMEN_SELFTEST_PHASE=3 NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 \
             timeout 180 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu --proxy-server=http://127.0.0.1:8899 2>&1 | grep "selftest\]" | tail -20
           code3=${PIPESTATUS[0]}
-          [ $code -eq 0 ] && [ $code2 -eq 0 ] && [ $code3 -eq 0 ]
+          echo "==== Echte Websites (mit Erweiterungen) ===="
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest4.json LUMEN_SELFTEST_PHASE=sites timeout 400 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|\[adblock\]" | tail -60
+          code4=${PIPESTATUS[0]}
+          echo "==== Echte Websites hinter Antivirus-Proxy ===="
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest5.json LUMEN_SELFTEST_PHASE=sites timeout 400 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu --proxy-server=http://127.0.0.1:8899 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|\[adblock\]" | tail -60
+          code5=${PIPESTATUS[0]}
+          [ $code -eq 0 ] && [ $code2 -eq 0 ] && [ $code3 -eq 0 ] && [ $code4 -eq 0 ] && [ $code5 -eq 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: selftest-result
           path: selftest*.json
           if-no-files-found: ignore
+
+  selftest-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm install + npm audit fix --force (wie build.bat)
+        run: |
+          npm install --no-fund
+          cp package.json package.json.orig
+          npm audit fix --force || true
+          echo "---- Was audit fix geändert hat ----"
+          diff package.json.orig package.json || true
+          npm ls electron electron-chrome-extensions electron-chrome-web-store @ghostery/adblocker-electron --depth=0 || true
+      - name: App bauen wie build.bat (electron-builder, ohne Installer)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win dir -c.win.signAndEditExecutable=false 2>&1 | tail -15
+          ls dist
+      - name: Gebaute App unter Windows testen
+        run: |
+          set +e
+          EXE=$(ls dist/win-unpacked/*.exe | head -1)
+          echo "EXE: $EXE"
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win1.json" timeout 360 "$EXE" 2>&1 | grep -E "selftest\]|\[ext\]|Error" | tail -60
+          code=${PIPESTATUS[0]}
+          cat win1.json 2>/dev/null | head -c 3000
+          echo "==== Echte Websites unter Windows (gebaute App) ===="
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win2.json" LUMEN_SELFTEST_PHASE=sites timeout 400 "$EXE" 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|Error" | tail -40
+          code2=${PIPESTATUS[0]}
+          cat win2.json 2>/dev/null | head -c 4000
+          [ $code -eq 0 ] && [ $code2 -eq 0 ]
+

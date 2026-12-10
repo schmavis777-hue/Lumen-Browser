@@ -86,7 +86,10 @@
     'Das lässt sich nicht rückgängig machen.': 'This can’t be undone.',
 
     // ---------- Erweiterungen ----------
-    'Werbeblocker': 'Ad blocker', 'Erweiterung hinzufügen': 'Add extension', 'Nach Updates suchen': 'Check for updates',
+    'Werbeblocker': 'Ad blocker',
+    'System': 'System', 'Hardwarebeschleunigung': 'Hardware acceleration',
+    'Die Grafikkarte zeichnet die Seiten. Bleiben Websites weiss oder flackern sie, schalte das aus. Wirkt nach einem Neustart von Lumen.': 'The graphics card draws pages. If websites stay white or flicker, turn this off. Takes effect after restarting Lumen.',
+    'Wird nach einem Neustart von Lumen wirksam': 'Takes effect after restarting Lumen', 'Erweiterung hinzufügen': 'Add extension', 'Nach Updates suchen': 'Check for updates',
     'Eingebaut, mit den Filterlisten von uBlock Origin und EasyList (Werbung und Tracker). Er ersetzt Werbeblocker-Erweiterungen, die in Lumen nicht laufen können (uBlock Origin Lite, AdGuard, Adblock Plus).':
       'Built in, using the uBlock Origin and EasyList filter lists (ads and trackers). It replaces ad blocker extensions that can’t run in Lumen (uBlock Origin Lite, AdGuard, Adblock Plus).',
     'Öffne den': 'Open the', 'und klicke bei einer Erweiterung auf': 'and click', '„Hinzufügen“': '“Add”',

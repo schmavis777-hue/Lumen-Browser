@@ -131,7 +131,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
     server.close();
     app.exit(code === undefined ? (failed.length ? 1 : 0) : code);
   };
-  setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 240000);
+  setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 380000);
 
   try {
     const diag = {};
@@ -152,6 +152,43 @@ async function run({ getWin, browseSes, ext, adblock }) {
 
     // 1) Test-Erweiterung laden
     const dir = path.join(os.tmpdir(), 'lumen-selftest-ext'); // fester Pfad → gleiche ID nach dem Neustart
+    if (process.env.LUMEN_SELFTEST_PHASE === 'sites') {
+      // Echte Websites laden (mit den installierten Erweiterungen) und die Zeit messen
+      const sites = ['https://www.wikipedia.org/', 'https://github.com/', 'https://www.srf.ch/', 'https://www.20min.ch/', 'https://www.youtube.com/', 'https://duckduckgo.com/?q=lumen+browser'];
+      console.log('[selftest] extensions', JSON.stringify(browseSes.extensions.getAllExtensions().map((e) => e.name)));
+      const times = {};
+      for (const url of sites) {
+        const t0 = Date.now();
+        win.webContents.send('tab:open', { url, active: true });
+        const host = new URL(url).hostname.replace(/^www\./, '');
+        const wc = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getType() === 'webview' && w.getURL().includes(host)), 15000);
+        let fail = null;
+        if (wc) {
+          wc.once('did-fail-load', (_e, code, desc, u, main) => { if (main) fail = `${code} ${desc}`; });
+          await until(() => !wc.isLoading() || fail, 45000);
+        }
+        const ms = Date.now() - t0;
+        const lim = (p, ms, v) => Promise.race([p.catch(() => v), sleep(ms).then(() => 'HÄNGT')]);
+        const title = wc ? await lim(wc.executeJavaScript('document.title'), 8000, null) : null;
+        const textLen = wc ? await lim(wc.executeJavaScript('document.body ? document.body.innerText.length : 0'), 8000, 0) : 0;
+        console.log('[selftest] site-status', host, JSON.stringify({ ms: Date.now() - t0, loading: wc && wc.isLoading(), crashed: wc && wc.isCrashed(), url: wc && wc.getURL(), title, textLen }));
+        await sleep(1200);
+        if (!wc) { times[host] = { ms, fail: 'kein Tab' }; ok('site.' + host, false, times[host]); continue; }
+        // Wird die Seite wirklich gezeichnet? Anteil nicht-weisser Pixel im Bildschirmfoto
+        let painted = null;
+        try {
+          const img = await lim(wc.capturePage(), 10000, null);
+          if (!img || img === 'HÄNGT') throw new Error('capturePage ' + img);
+          const bmp = img.toBitmap();
+          let n = 0, tot = 0;
+          for (let i = 0; i < bmp.length; i += 4 * 97) { tot++; if (bmp[i] < 235 || bmp[i + 1] < 235 || bmp[i + 2] < 235) n++; }
+          painted = { size: img.getSize(), nonWhite: Math.round((n / Math.max(1, tot)) * 1000) / 10 };
+        } catch (e) { painted = String(e); }
+        times[host] = { ms, title, textLen, fail, loading: wc ? wc.isLoading() : null, painted };
+        ok('site.' + host, !!wc && !fail && (textLen > 50 || host === 'youtube.com') && !wc.isLoading() && painted && painted.nonWhite > 2, times[host]);
+      }
+      return finish();
+    }
     if (process.env.LUMEN_SELFTEST_PHASE === '3') {
       // Wie auf einem PC mit Antivirus-Webschutz / Firmen-Proxy: alle HTTPS-Verbindungen laufen über einen
       // Proxy mit eigenem Zertifikat, dem nur das System (Chromium) vertraut, Node.js aber nicht.

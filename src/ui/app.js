@@ -41,7 +41,7 @@
     lang: 'de', accent: '#ff4d2e', theme: 'dark', showBookmarksBar: true,
     restoreSession: true, autoLumen: false, offerPasswords: true, autofillPasswords: true,
     background: 'lumen', bgImage: '', showClock: true, showTiles: true, showNews: true,
-    newsLayout: 'cards', newsPerFeed: 8, newsCat: 'Alle', feeds: null
+    newsLayout: 'cards', newsPerFeed: 8, newsCat: 'Alle', feeds: null, hwAccel: true
   };
   let settings = { ...DEFAULTS };
   let bookmarks = [];
@@ -81,6 +81,16 @@
     toast(`Suche jetzt mit ${engine().name}`);
   }
 
+  const preconnected = new Map();
+  function preconnect(url) {
+    let origin;
+    try { origin = new URL(url).origin; } catch (_) { return; }
+    if (!/^https?:/.test(origin)) return;
+    const t = preconnected.get(origin) || 0;
+    if (Date.now() - t < 15000) return;
+    preconnected.set(origin, Date.now());
+    L.preconnect(origin);
+  }
   function resolveInput(raw) {
     const s = String(raw || '').trim();
     if (!s) return null;
@@ -636,6 +646,10 @@
       items = [{ kind: looksUrl ? 'globe' : 'search', label: q, sub: looksUrl ? 'Öffnen' : engine().name + ' – Suche', value: q }].concat(localMatches(q));
       sel = -1;
       render();
+      // Schon beim Tippen die Verbindung aufbauen (DNS, TCP, TLS) – die Seite ist nach Enter schneller da
+      preconnect(resolveInput(q));
+      const hit = items.find((x, i) => i > 0 && /^https?:/i.test(String(x.value || '')));
+      if (hit) preconnect(hit.value);
       if (!settings.suggestions || looksUrl) return;
       const rem = await L.suggest(q, settings.engine).catch(() => []);
       if (my !== seq || document.activeElement !== input) return;
@@ -1734,6 +1748,10 @@
         <p class="note">„Cookies &amp; Websitedaten“ meldet dich überall ab und setzt gespeicherte Erweiterungs-Einstellungen und Website-Berechtigungen zurück.</p>
       </div>
 
+      <div class="psec" data-sec="system"><h3>System</h3>
+        <div class="pcard">${sw('hwAccel', 'Hardwarebeschleunigung', 'Die Grafikkarte zeichnet die Seiten. Bleiben Websites weiss oder flackern sie, schalte das aus. Wirkt nach einem Neustart von Lumen.')}</div>
+      </div>
+
       <div class="psec" data-sec="keys"><h3>Tastenkürzel</h3>
         <div class="kbd-list">
           <span>Neuer Tab / Tab schliessen</span><kbd>Strg+T / Strg+W</kbd><span>Geschlossenen Tab öffnen</span><kbd>Strg+Shift+T</kbd>
@@ -1757,6 +1775,7 @@
       const el = e.target;
       if (el.dataset.set) {
         settings[el.dataset.set] = el.checked;
+        if (el.dataset.set === 'hwAccel') toast('Wird nach einem Neustart von Lumen wirksam');
         saveSettings();
         applySettings();
         if (el.dataset.set === 'showNews' && el.checked) loadNews(false);

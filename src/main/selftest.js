@@ -131,7 +131,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
     server.close();
     app.exit(code === undefined ? (failed.length ? 1 : 0) : code);
   };
-  setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 240000);
+  setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 380000);
 
   try {
     const diag = {};
@@ -152,6 +152,29 @@ async function run({ getWin, browseSes, ext, adblock }) {
 
     // 1) Test-Erweiterung laden
     const dir = path.join(os.tmpdir(), 'lumen-selftest-ext'); // fester Pfad → gleiche ID nach dem Neustart
+    if (process.env.LUMEN_SELFTEST_PHASE === 'sites') {
+      // Echte Websites laden (mit den installierten Erweiterungen) und die Zeit messen
+      const sites = ['https://www.wikipedia.org/', 'https://github.com/', 'https://www.srf.ch/', 'https://www.20min.ch/', 'https://www.youtube.com/', 'https://www.bing.com/search?q=lumen+browser'];
+      console.log('[selftest] extensions', JSON.stringify(browseSes.extensions.getAllExtensions().map((e) => e.name)));
+      const times = {};
+      for (const url of sites) {
+        const t0 = Date.now();
+        win.webContents.send('tab:open', { url, active: true });
+        const host = new URL(url).hostname.replace(/^www\./, '');
+        const wc = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getType() === 'webview' && w.getURL().includes(host)), 15000);
+        let fail = null;
+        if (wc) {
+          wc.once('did-fail-load', (_e, code, desc, u, main) => { if (main) fail = `${code} ${desc}`; });
+          await until(() => !wc.isLoading() || fail, 45000);
+        }
+        const ms = Date.now() - t0;
+        const title = wc ? await wc.executeJavaScript('document.title').catch(() => null) : null;
+        const textLen = wc ? await wc.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0) : 0;
+        times[host] = { ms, title, textLen, fail, loading: wc ? wc.isLoading() : null };
+        ok('site.' + host, !!wc && !fail && textLen > 50 && !wc.isLoading(), times[host]);
+      }
+      return finish();
+    }
     if (process.env.LUMEN_SELFTEST_PHASE === '3') {
       // Wie auf einem PC mit Antivirus-Webschutz / Firmen-Proxy: alle HTTPS-Verbindungen laufen über einen
       // Proxy mit eigenem Zertifikat, dem nur das System (Chromium) vertraut, Node.js aber nicht.

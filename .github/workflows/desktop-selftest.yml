@@ -52,7 +52,17 @@ jobs:
           LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest2.json LUMEN_SELFTEST_PHASE=2 timeout 180 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep "selftest\]" | tail -40
           code2=${PIPESTATUS[0]}
           cat selftest2.json || echo "keine Ergebnisdatei"
-          [ $code -eq 0 ] && [ $code2 -eq 0 ]
+          echo "==== Antivirus/Proxy mit eigenem Zertifikat ===="
+          pip install -q mitmproxy > /dev/null 2>&1
+          (mitmdump --listen-port 8899 -q > /dev/null 2>&1 &) ; sleep 8
+          sudo apt-get install -y -qq libnss3-tools > /dev/null
+          mkdir -p $HOME/.pki/nssdb
+          certutil -d sql:$HOME/.pki/nssdb -N --empty-password 2>/dev/null || true
+          certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n lumen-test-proxy -i $HOME/.mitmproxy/mitmproxy-ca-cert.pem
+          LUMEN_SELFTEST=$GITHUB_WORKSPACE/selftest3.json LUMEN_SELFTEST_PHASE=3 NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 \
+            timeout 180 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu --proxy-server=http://127.0.0.1:8899 2>&1 | grep "selftest\]" | tail -20
+          code3=${PIPESTATUS[0]}
+          [ $code -eq 0 ] && [ $code2 -eq 0 ] && [ $code3 -eq 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:

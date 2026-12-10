@@ -9,9 +9,24 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { app, dialog, ipcMain, shell, webContents: WC } = require('electron');
+const { app, dialog, ipcMain, session, shell, webContents: WC } = require('electron');
 // Muss vor app.ready geladen werden (registriert das crx://-Schema für die Toolbar-Icons)
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
+
+// electron-chrome-web-store lädt Erweiterungen und Updates mit Node.js-fetch. Das kennt weder die
+// Windows-Zertifikate noch den System-Proxy: Mit Antivirus-Webschutz oder Firmen-Proxy (eigenes
+// Zertifikat) scheitert es mit "fetch failed". Darum über das Netzwerk des Browsers (Chromium) laden.
+// Muss vor dem require der Bibliothek stehen, weil sie fetch beim Laden übernimmt.
+const nodeFetch = globalThis.fetch;
+let fetchViaBrowser = 0;
+globalThis.fetch = function lumenFetch(input, init) {
+  const url = typeof input === 'string' ? input : (input && (input.url || input.href)) || '';
+  if (/^https?:/i.test(String(url)) && app.isReady()) {
+    fetchViaBrowser++;
+    return (ses || session.fromPartition('persist:lumen')).fetch(input, init);
+  }
+  return nodeFetch(input, init);
+};
 const cws = require('electron-chrome-web-store');
 const store = require('./store');
 
@@ -434,7 +449,14 @@ async function installFromStore(input) {
   if (loadedBefore) return list().find((x) => x.key === id);
   const existing = discoverStore()[id];
   if (existing) await loadPath(existing);
-  else await cws.installExtension(id, { session: ses, extensionsPath: dir, loadExtensionOptions: { allowFileAccess: true } });
+  else {
+    try {
+      await cws.installExtension(id, { session: ses, extensionsPath: dir, loadExtensionOptions: { allowFileAccess: true } });
+    } catch (err) {
+      const cause = err && err.cause ? ` (${err.cause.code || err.cause.message || err.cause})` : '';
+      throw new Error(String(err && err.message || err) + cause);
+    }
+  }
   return list().find((x) => x.key === id);
 }
 
@@ -489,4 +511,4 @@ async function updateAll() {
   return list();
 }
 
-module.exports = { init, bindUi, addTab, selectTab, tabReady, contextItems, list, installFromStore, loadUnpacked, toggle, remove, updateAll };
+module.exports = { fetchStats: () => fetchViaBrowser, nodeFetch, init, bindUi, addTab, selectTab, tabReady, contextItems, list, installFromStore, loadUnpacked, toggle, remove, updateAll };

@@ -145,6 +145,18 @@ async function run({ getWin, browseSes, ext, adblock }) {
 
     // 1) Test-Erweiterung laden
     const dir = path.join(os.tmpdir(), 'lumen-selftest-ext'); // fester Pfad → gleiche ID nach dem Neustart
+    if (process.env.LUMEN_SELFTEST_PHASE === '3') {
+      // Wie auf einem PC mit Antivirus-Webschutz / Firmen-Proxy: alle HTTPS-Verbindungen laufen über einen
+      // Proxy mit eigenem Zertifikat, dem nur das System (Chromium) vertraut, Node.js aber nicht.
+      let controlErr = null;
+      try { await ext.nodeFetch('https://clients2.google.com/service/update2/crx'); } catch (e) { controlErr = String(e && e.cause ? (e.cause.code || e.cause.message) : e); }
+      ok('proxy.nodeFetchFailsLikeOnUserPc', !!controlErr, controlErr);
+      const before = ext.fetchStats();
+      const tr = await ext.installFromStore('aapbdbdomjkkjkaonfhkkikfgjllcleb').catch((e) => ({ error: String(e && e.message || e) }));
+      ok('proxy.storeInstall', tr && tr.id, tr && (tr.error || tr.name));
+      ok('proxy.viaBrowserNetwork', ext.fetchStats() > before, ext.fetchStats() - before);
+      return finish();
+    }
     if (process.env.LUMEN_SELFTEST_PHASE === '2') {
       // Neustart-Prüfung: alles muss von selbst wieder da sein
       writeFixture(dir, port); // neuer Port des Test-Servers
@@ -245,6 +257,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
     // 8) Installation aus dem Store (Dark Reader)
     const dr = await ext.installFromStore('eimadpbcbfnmbkopoojfekhnkhdbieeh').catch((e) => ({ error: String(e && e.message || e) }));
     ok('storeInstall', dr && dr.id, dr && (dr.error || dr.name));
+    ok('storeDownloadViaBrowserNetwork', ext.fetchStats() > 0, ext.fetchStats());
     const loaded = browseSes.extensions.getAllExtensions().map((e) => e.name);
     ok('storeLoaded', loaded.some((n) => /dark/i.test(n)), loaded);
 

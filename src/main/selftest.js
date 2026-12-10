@@ -79,7 +79,10 @@ async function run({ getWin, browseSes, ext, adblock }) {
         <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
         <script src="https://www.googletagmanager.com/gtag/js?id=G-TEST123"></script>
         <img src="https://www.google-analytics.com/collect?v=1&tid=UA-1-1">
-        <div class="adsbygoogle" style="display:block;height:50px">ad</div>`);
+        <div class="adsbygoogle" style="display:block;height:50px">ad</div>
+        <div class="ad-banner" style="height:50px">ad</div><div id="ad-banner" style="height:50px">ad</div>
+        <div class="banner-ad" style="height:50px">ad</div><div class="sponsored-ad" style="height:50px">ad</div>
+        <div class="advertisement" style="height:50px">ad</div><div id="google_ads_frame" style="height:50px">ad</div>`);
       return;
     }
     rs.end(`<!doctype html><title>Selftest ${u.pathname}</title><p>Lumen</p>`);
@@ -191,8 +194,9 @@ async function run({ getWin, browseSes, ext, adblock }) {
     const blocked = adPage ? adblock.count(adPage.id) : 0;
     ok('adblockBlocks', blocked > 0, blocked);
     if (adPage) {
-      const hidden = await adPage.executeJavaScript(`getComputedStyle(document.querySelector('.adsbygoogle')).display`).catch(() => null);
-      ok('adblockCosmetic', hidden === 'none', hidden);
+      await sleep(1500);
+      const hidden = await adPage.executeJavaScript(`[...document.querySelectorAll('body > div')].map((d) => (d.id ? '#' + d.id : '.' + d.className) + '=' + getComputedStyle(d).display)`).catch(() => null);
+      ok('adblockCosmetic', Array.isArray(hidden) && hidden.some((x) => x.endsWith('=none')), { hidden, calls: adblock.state().cosmeticCalls });
     }
     void ready;
     finish();

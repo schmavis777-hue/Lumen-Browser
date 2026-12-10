@@ -24,6 +24,7 @@ let status = 'off'; // off | loading | ready | error
 let lastError = null;
 const counts = new Map(); // webContents-ID → blockierte Anfragen seit dem letzten Seitenaufruf
 let total = 0;
+let cosmeticCalls = 0;
 const dirty = new Set();
 let flushTimer = null;
 
@@ -120,6 +121,7 @@ async function init(o) {
   cfg();
   // Kosmetische Filter (Werbeflächen ausblenden) – nur wenn erlaubt
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url, msg) => {
+    cosmeticCalls++;
     if (!engine || !cfg().enabled || event.sender.session !== ses) return undefined;
     let page = url;
     try { page = event.sender.getURL() || url; } catch (_) { /* egal */ }
@@ -145,7 +147,7 @@ async function init(o) {
 function state(url) {
   const h = hostOf(url || '');
   return {
-    enabled: !!cfg().enabled, status, error: lastError, total,
+    enabled: !!cfg().enabled, status, error: lastError, total, cosmeticCalls,
     host: h, allowed: h ? isAllowed(url) : false, allowList: cfg().allow.slice()
   };
 }

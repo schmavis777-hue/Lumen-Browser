@@ -129,7 +129,11 @@ async function dlOp(extId, op, arg) {
         const headers = {};
         (o.headers || []).forEach((h) => { if (h && h.name) headers[h.name] = h.value; });
         try {
-          if (Object.keys(headers).length) ses.downloadURL(o.url, { headers }); else ses.downloadURL(o.url);
+          // Über einen Tab herunterladen (session.downloadURL löst in Electron 44 kein will-download aus)
+          let host = lastTabId ? WC.fromId(lastTabId) : null;
+          if (!host || host.isDestroyed() || host.session !== ses) host = WC.getAllWebContents().find((w) => !w.isDestroyed() && w.session === ses && w.getType() === 'webview') || null;
+          const opts = Object.keys(headers).length ? { headers } : undefined;
+          if (host) host.downloadURL(o.url, opts); else if (opts) ses.downloadURL(o.url, opts); else ses.downloadURL(o.url);
           if (process.env.LUMEN_SELFTEST) console.log('[ext] downloadURL gestartet', o.url);
         } catch (err) {
           if (process.env.LUMEN_SELFTEST) console.log('[ext] downloadURL Fehler', String(err)); clearTimeout(p.timer); pendingDl.splice(pendingDl.indexOf(p), 1); reject(err); }
@@ -353,7 +357,9 @@ function addTab(wc, win) {
   if (!crx || wc.session !== ses) return;
   try { crx.addTab(wc, win); } catch (err) { console.error('[ext] addTab', err); }
 }
+let lastTabId = null;
 function selectTab(wcId) {
+  lastTabId = wcId;
   const wc = WC.fromId(wcId);
   if (crx && wc && !wc.isDestroyed() && wc.session === ses) { try { crx.selectTab(wc); } catch (_) { /* egal */ } }
 }

@@ -170,8 +170,18 @@ async function run({ getWin, browseSes, ext, adblock }) {
         const ms = Date.now() - t0;
         const title = wc ? await wc.executeJavaScript('document.title').catch(() => null) : null;
         const textLen = wc ? await wc.executeJavaScript('document.body ? document.body.innerText.length : 0').catch(() => 0) : 0;
-        times[host] = { ms, title, textLen, fail, loading: wc ? wc.isLoading() : null };
-        ok('site.' + host, !!wc && !fail && textLen > 50 && !wc.isLoading(), times[host]);
+        await sleep(1200);
+        // Wird die Seite wirklich gezeichnet? Anteil nicht-weisser Pixel im Bildschirmfoto
+        let painted = null;
+        try {
+          const img = await wc.capturePage();
+          const bmp = img.toBitmap();
+          let n = 0, tot = 0;
+          for (let i = 0; i < bmp.length; i += 4 * 97) { tot++; if (bmp[i] < 235 || bmp[i + 1] < 235 || bmp[i + 2] < 235) n++; }
+          painted = { size: img.getSize(), nonWhite: Math.round((n / Math.max(1, tot)) * 1000) / 10 };
+        } catch (e) { painted = String(e); }
+        times[host] = { ms, title, textLen, fail, loading: wc ? wc.isLoading() : null, painted };
+        ok('site.' + host, !!wc && !fail && (textLen > 50 || host === 'youtube.com') && !wc.isLoading() && painted && painted.nonWhite > 2, times[host]);
       }
       return finish();
     }

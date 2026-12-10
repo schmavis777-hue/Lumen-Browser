@@ -75,3 +75,27 @@ jobs:
           name: selftest-result
           path: selftest*.json
           if-no-files-found: ignore
+
+  selftest-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm install
+        run: npm install --no-audit --no-fund
+      - name: Lumen unter Windows testen
+        run: |
+          set +e
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win1.json" timeout 360 npx electron . 2>&1 | grep -E "selftest\]|\[ext\]|Error" | tail -60
+          code=${PIPESTATUS[0]}
+          echo "==== Echte Websites unter Windows ===="
+          LUMEN_SELFTEST="$GITHUB_WORKSPACE/win2.json" LUMEN_SELFTEST_PHASE=sites timeout 400 npx electron . 2>&1 | grep -E "selftest\]|\[ext\]|\[webrequest\]|Error" | tail -40
+          code2=${PIPESTATUS[0]}
+          [ $code -eq 0 ] && [ $code2 -eq 0 ]
+

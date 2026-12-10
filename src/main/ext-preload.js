@@ -25,6 +25,22 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
         const isWorker = typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope;
         const id = chrome.runtime.id;
 
+        // Neuere Chromium-Versionen haben zusätzlich den Namensraum "browser" (wie Firefox). Er ist ein eigenes
+        // Objekt ohne die Ergänzungen von Lumen (windows, contextMenus, cookies …). Erweiterungen mit
+        // webextension-polyfill (z. B. Video DownloadHelper) nehmen "browser", wenn es existiert → auf chrome umleiten.
+        const B = globalThis.browser;
+        let browserNs = null;
+        if (B && B !== chrome) {
+          try { Object.defineProperty(globalThis, 'browser', { value: chrome, configurable: true, writable: true, enumerable: false }); } catch (_) { /* weiter unten */ }
+          if (globalThis.browser !== chrome) {
+            browserNs = B;
+            for (const k of Object.keys(chrome)) {
+              if (B[k] === chrome[k]) continue;
+              try { Object.defineProperty(B, k, { value: chrome[k], configurable: true, writable: true, enumerable: true }); } catch (_) { try { B[k] = chrome[k]; } catch (__) { /* gesperrt */ } }
+            }
+          }
+        }
+
         // ---------- chrome.downloads (in electron-chrome-extensions nur leere Platzhalter) ----------
         const perms = [].concat(manifest.permissions || []);
         if (perms.includes('downloads') && chrome.downloads) {
@@ -143,6 +159,10 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
         };
         collect(chrome.runtime.onInstalled, installed);
         collect(chrome.runtime.onStartup, startup);
+        if (browserNs && browserNs.runtime && browserNs.runtime !== chrome.runtime) {
+          collect(browserNs.runtime.onInstalled, installed);
+          collect(browserNs.runtime.onStartup, startup);
+        }
 
         bridge.start(id, manifest.version).then((r) => {
           if (!r) return;

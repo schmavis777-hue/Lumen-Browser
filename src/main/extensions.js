@@ -86,6 +86,7 @@ function safeName(name) {
 function onWillDownload(_e, item) {
   const chain = (() => { try { return item.getURLChain(); } catch (_) { return [item.getURL()]; } })();
   const i = pendingDl.findIndex((p) => chain.includes(p.url) || p.url === item.getURL());
+  if (process.env.LUMEN_SELFTEST) console.log('[ext] will-download', item.getURL(), 'pending:', pendingDl.length, 'match:', i);
   if (i < 0) return;
   const p = pendingDl.splice(i, 1)[0];
   if (p.filename && !p.saveAs) {
@@ -352,12 +353,21 @@ function selectTab(wcId) {
   if (crx && wc && !wc.isDestroyed() && wc.session === ses) { try { crx.selectTab(wc); } catch (_) { /* egal */ } }
 }
 
+const sameUrl = (a, b) => { try { return new URL(a).href === new URL(b).href; } catch (_) { return a === b; } };
 function createTab(details) {
   return new Promise((resolve, reject) => {
     const req = ++reqSeq;
-    const timer = setTimeout(() => { pendingTabs.delete(req); reject(new Error('Tab konnte nicht erstellt werden')); }, 15000);
+    const url = details.url || 'about:blank';
+    // Zweiter Weg zur Oberfläche: den neuen Webseiten-Tab direkt an seiner ersten Navigation erkennen
+    const onCreated = (_e, wc) => {
+      if (wc.getType() !== 'webview' || wc.session !== ses) return;
+      wc.once('did-start-navigation', (d) => { const u = (d && d.url) || wc.getURL(); if (sameUrl(u, url)) tabReady(req, wc.id); });
+    };
+    app.on('web-contents-created', onCreated);
+    const timer = setTimeout(() => { app.off('web-contents-created', onCreated); pendingTabs.delete(req); reject(new Error('Tab konnte nicht erstellt werden')); }, 15000);
     pendingTabs.set(req, (wcId) => {
       clearTimeout(timer);
+      app.off('web-contents-created', onCreated);
       pendingTabs.delete(req);
       const wc = WC.fromId(wcId);
       const w = getWin();
@@ -366,7 +376,7 @@ function createTab(details) {
       resolve([wc, w]);
     });
     if (!ui) return reject(new Error('Oberfläche nicht bereit'));
-    ui.create({ req, url: details.url || 'about:blank', active: details.active !== false });
+    ui.create({ req, url, active: details.active !== false });
   });
 }
 function tabReady(req, wcId) { const fn = pendingTabs.get(req); if (fn) fn(wcId); }

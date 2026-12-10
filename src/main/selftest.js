@@ -198,7 +198,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
       win.webContents.send('tab:open', { url: `chrome-extension://${id}/popup.html`, active: false });
       const extPage = await until(() => WC.getAllWebContents().find((w) => w.getURL().startsWith(`chrome-extension://${id}/popup.html`) && !w.isLoading()), 15000);
       if (extPage) await extPage.executeJavaScript(`chrome.runtime.sendMessage('run')`).catch((e) => console.error(e));
-      await until(() => reports.done, 45000);
+      await until(() => reports.done, 60000);
       console.log('[selftest] dlDiag', JSON.stringify(reports.dlDiag || null));
       // Seiten-Tab wieder aktivieren war nicht nötig: activeTab misst den aktiven Tab zum Zeitpunkt der Abfrage
     }

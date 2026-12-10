@@ -1,0 +1,205 @@
+'use strict';
+// Automatischer Selbsttest der Erweiterungen und des Werbeblockers.
+// Läuft nur mit der Umgebungsvariable LUMEN_SELFTEST=<Ergebnisdatei> (GitHub Actions: desktop-selftest.yml).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { app, BrowserWindow, webContents: WC } = require('electron');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 30000, step = 250) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last; } catch (_) { /* weiter */ }
+    await sleep(step);
+  }
+  return last;
+}
+
+// Test-Erweiterung (MV3): ruft die Chrome-Schnittstellen auf und meldet die Ergebnisse an den Test-Server
+function writeFixture(dir, port) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    manifest_version: 3, name: 'Lumen Selftest', version: '1.0',
+    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation'],
+    host_permissions: ['<all_urls>'],
+    background: { service_worker: 'bg.js' },
+    action: { default_title: 'Selftest', default_popup: 'popup.html' },
+    content_scripts: [{ matches: ['http://127.0.0.1/*'], js: ['cs.js'], run_at: 'document_end' }]
+  }));
+  fs.writeFileSync(path.join(dir, 'popup.html'), '<!doctype html><body style="width:200px;height:80px">Popup <script src="popup.js"></script></body>');
+  fs.writeFileSync(path.join(dir, 'popup.js'), `fetch('http://127.0.0.1:${port}/report?k=popup&v=1');`);
+  fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.lumenCs = '1';`);
+  fs.writeFileSync(path.join(dir, 'bg.js'), `
+const R = (k, v) => fetch('http://127.0.0.1:${port}/report?k=' + k + '&v=' + encodeURIComponent(JSON.stringify(v))).catch(() => {});
+async function t(k, fn) { try { R(k, { ok: true, v: await fn() }); } catch (e) { R(k, { ok: false, e: String(e && e.message || e) }); } }
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'lumen-test', title: 'Lumen Selftest', contexts: ['page'] }, () => R('contextMenus', { ok: !chrome.runtime.lastError, e: chrome.runtime.lastError && chrome.runtime.lastError.message }));
+});
+chrome.runtime.onMessage.addListener((m) => {
+  if (m !== 'run') return;
+  (async () => {
+    await t('storage', async () => { await chrome.storage.local.set({ a: 1 }); return (await chrome.storage.local.get('a')).a === 1; });
+    await t('tabsQuery', async () => (await chrome.tabs.query({})).map((x) => x.url));
+    await t('activeTab', async () => (await chrome.tabs.query({ active: true, currentWindow: true })).map((x) => x.url));
+    await t('windows', async () => (await chrome.windows.getAll()).length);
+    await t('badge', async () => { await chrome.action.setBadgeText({ text: '7' }); return await chrome.action.getBadgeText({}); });
+    await t('tabsCreate', async () => { const tab = await chrome.tabs.create({ url: 'http://127.0.0.1:${port}/created' }); return { id: tab.id, url: tab.url || tab.pendingUrl }; });
+    await t('scripting', async () => {
+      const [tab] = await chrome.tabs.query({ url: 'http://127.0.0.1/*' });
+      const r = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.title });
+      return r[0].result;
+    });
+    await t('cookies', async () => (await chrome.cookies.getAll({ url: 'http://127.0.0.1:${port}/' })).length >= 0);
+    R('done', true);
+  })();
+});
+`);
+}
+
+async function run({ getWin, browseSes, ext, adblock }) {
+  const out = process.env.LUMEN_SELFTEST;
+  const res = {};
+  const reports = {};
+  const ok = (k, v, info) => { res[k] = { ok: !!v, info: info === undefined ? null : info }; console.log(`[selftest] ${v ? 'OK  ' : 'FAIL'} ${k}`, info === undefined ? '' : JSON.stringify(info).slice(0, 300)); };
+
+  const server = http.createServer((req, rs) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/report') {
+      let v = u.searchParams.get('v');
+      try { v = JSON.parse(v); } catch (_) { /* Text */ }
+      reports[u.searchParams.get('k')] = v;
+      rs.writeHead(200, { 'access-control-allow-origin': '*' }); rs.end('ok'); return;
+    }
+    rs.writeHead(200, { 'content-type': 'text/html' });
+    if (u.pathname === '/ads') {
+      rs.end(`<!doctype html><title>Ads</title><h1>Werbung</h1>
+        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+        <script src="https://www.googletagmanager.com/gtag/js?id=G-TEST123"></script>
+        <img src="https://www.google-analytics.com/collect?v=1&tid=UA-1-1">
+        <div class="adsbygoogle" style="display:block;height:50px">ad</div>`);
+      return;
+    }
+    rs.end(`<!doctype html><title>Selftest ${u.pathname}</title><p>Lumen</p>`);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  const finish = (code) => {
+    const failed = Object.entries(res).filter(([, v]) => !v.ok).map(([k]) => k);
+    const summary = { passed: Object.keys(res).length - failed.length, failed, results: res, reports, electron: process.versions.electron };
+    try { fs.writeFileSync(out, JSON.stringify(summary, null, 2)); } catch (e) { console.error(e); }
+    console.log('[selftest] SUMMARY', JSON.stringify({ passed: summary.passed, failed }));
+    server.close();
+    app.exit(code === undefined ? (failed.length ? 1 : 0) : code);
+  };
+  setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 240000);
+
+  try {
+    const win = await until(() => getWin(), 20000);
+    await until(() => !win.webContents.isLoading(), 20000);
+    await sleep(1500);
+    const ui = (js) => win.webContents.executeJavaScript(js);
+
+    // 1) Test-Erweiterung laden
+    const dir = path.join(os.tmpdir(), 'lumen-selftest-ext-' + Date.now());
+    writeFixture(dir, port);
+    const x = await ext.loadUnpacked(dir).catch((e) => ({ error: String(e) }));
+    ok('loadUnpacked', x && x.id, x);
+    const id = x && x.id;
+
+    // 2) Toolbar-Knopf der Erweiterung erscheint
+    const actions = await until(() => ui(`(() => { const l = document.querySelector('#extActions'); return l && l.shadowRoot ? l.shadowRoot.querySelectorAll('.action').length : 0 })()`), 15000);
+    ok('toolbarButton', actions > 0, actions);
+
+    // 3) Tab öffnen und Content-Script prüfen
+    ui(`window.__lt = 1`);
+    win.webContents.send('tab:open', { url: base + '/page', active: true });
+    const wc = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getType() === 'webview' && w.getURL().startsWith(base + '/page') && !w.isLoading()), 20000);
+    ok('tabOpened', !!wc);
+    if (wc) {
+      const cs = await until(() => wc.executeJavaScript('document.documentElement.dataset.lumenCs'), 8000);
+      ok('contentScript', cs === '1', cs);
+    }
+
+    // 4) Chrome-Schnittstellen aus dem Hintergrund (Service Worker)
+    await until(() => reports.contextMenus, 8000);
+    const page = wc;
+    if (page && id) {
+      // Nachricht von der Seite an den Hintergrund (wie ein echtes Content-Script)
+      await page.executeJavaScript('1');
+      const sw = await until(async () => {
+        const all = browseSes.serviceWorkers.getAllRunning();
+        return Object.values(all).find((w) => String(w.scope).includes(id));
+      }, 10000);
+      ok('serviceWorker', !!sw);
+      // Auslösen per Popup-freiem Weg: Content-Script-Kontext ist isoliert, deshalb über eine Erweiterungsseite
+      win.webContents.send('tab:open', { url: `chrome-extension://${id}/popup.html`, active: false });
+      const extPage = await until(() => WC.getAllWebContents().find((w) => w.getURL().startsWith(`chrome-extension://${id}/popup.html`) && !w.isLoading()), 15000);
+      if (extPage) await extPage.executeJavaScript(`chrome.runtime.sendMessage('run')`).catch((e) => console.error(e));
+      await until(() => reports.done, 25000);
+      // Seiten-Tab wieder aktivieren war nicht nötig: activeTab misst den aktiven Tab zum Zeitpunkt der Abfrage
+    }
+    const rep = (k) => reports[k] || { ok: false, e: 'keine Meldung' };
+    ok('api.contextMenus', rep('contextMenus').ok, rep('contextMenus'));
+    ok('api.storage', rep('storage').ok && rep('storage').v === true, rep('storage'));
+    ok('api.tabs.query', rep('tabsQuery').ok && (rep('tabsQuery').v || []).some((u) => String(u).includes('/page')), rep('tabsQuery'));
+    ok('api.windows', rep('windows').ok && rep('windows').v >= 1, rep('windows'));
+    ok('api.action.badge', rep('badge').ok && rep('badge').v === '7', rep('badge'));
+    ok('api.tabs.create', rep('tabsCreate').ok, rep('tabsCreate'));
+    ok('api.scripting', rep('scripting').ok && /Selftest/.test(rep('scripting').v || ''), rep('scripting'));
+    ok('api.cookies', rep('cookies').ok, rep('cookies'));
+    const createdInUi = await until(() => ui(`[...document.querySelectorAll('.tab')].some((t) => /created/.test(t.textContent))`), 8000);
+    ok('tabsCreateShowsInLumen', !!createdInUi);
+
+    // 5) Kontextmenü-Eintrag der Erweiterung
+    if (page) {
+      const items = ext.contextItems(page, { x: 1, y: 1, pageURL: page.getURL(), frameURL: '', linkURL: '', srcURL: '', mediaType: 'none', isEditable: false, selectionText: '', editFlags: {}, frame: page.mainFrame });
+      ok('contextMenuItem', items.some((i) => /Lumen Selftest/.test(i.label)), items.map((i) => i.label));
+    }
+
+    // 6) Popup per Klick auf den Toolbar-Knopf
+    delete reports.popup; // die Erweiterungsseite oben hat schon einmal gemeldet
+    const before = BrowserWindow.getAllWindows().length;
+    await ui(`(() => { const l = document.querySelector('#extActions'); const b = l.shadowRoot.querySelector('.action'); b.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 })); })()`).catch(() => {});
+    const popupOpened = await until(() => BrowserWindow.getAllWindows().length > before || reports.popup, 10000);
+    ok('popup', !!popupOpened, { windows: BrowserWindow.getAllWindows().length, report: reports.popup || null });
+
+    // 7) Chrome Web Store: Store-Schnittstelle auf der Store-Seite vorhanden
+    win.webContents.send('tab:open', { url: 'https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh', active: true });
+    const store = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith('https://chromewebstore.google.com/') && !w.isLoading()), 30000);
+    if (store) {
+      const api = await until(() => store.executeJavaScript('typeof chrome !== "undefined" && typeof chrome.webstorePrivate === "object" && typeof chrome.webstorePrivate.beginInstallWithManifest3 === "function"'), 15000);
+      ok('webStoreApi', !!api);
+    } else ok('webStoreApi', false, 'Store-Seite nicht geladen');
+
+    // 8) Installation aus dem Store (Dark Reader)
+    const dr = await ext.installFromStore('eimadpbcbfnmbkopoojfekhnkhdbieeh').catch((e) => ({ error: String(e && e.message || e) }));
+    ok('storeInstall', dr && dr.id, dr && (dr.error || dr.name));
+    const loaded = browseSes.extensions.getAllExtensions().map((e) => e.name);
+    ok('storeLoaded', loaded.some((n) => /dark/i.test(n)), loaded);
+
+    // 9) Werbeblocker
+    const ready = await until(() => adblock.state().status === 'ready' || adblock.state().status === 'error', 90000);
+    ok('adblockReady', adblock.state().status === 'ready', adblock.state());
+    win.webContents.send('tab:open', { url: base + '/ads', active: true });
+    const adPage = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(base + '/ads') && !w.isLoading()), 20000);
+    await sleep(2500);
+    const blocked = adPage ? adblock.count(adPage.id) : 0;
+    ok('adblockBlocks', blocked > 0, blocked);
+    if (adPage) {
+      const hidden = await adPage.executeJavaScript(`getComputedStyle(document.querySelector('.adsbygoogle')).display`).catch(() => null);
+      ok('adblockCosmetic', hidden === 'none', hidden);
+    }
+    void ready;
+    finish();
+  } catch (e) {
+    ok('exception', false, String(e && e.stack || e));
+    finish(1);
+  }
+}
+
+module.exports = { run };

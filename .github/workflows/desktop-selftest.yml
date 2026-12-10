@@ -87,8 +87,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: npm install
-        run: npm install --no-audit --no-fund
+      - name: npm install + npm audit fix --force (wie build.bat)
+        run: |
+          npm install --no-fund
+          cp package.json package.json.orig
+          npm audit fix --force || true
+          echo "---- Was audit fix geändert hat ----"
+          diff package.json.orig package.json || true
+          npm ls electron electron-chrome-extensions electron-chrome-web-store @ghostery/adblocker-electron --depth=0 || true
       - name: Lumen unter Windows testen
         run: |
           set +e

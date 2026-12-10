@@ -56,9 +56,10 @@ chrome.runtime.onMessage.addListener((m) => {
     });
     await t('cookies', async () => (await chrome.cookies.getAll({ url: 'http://127.0.0.1:${port}/' })).length >= 0);
     await t('downloads', async () => {
+      R('dlDiag', { override: typeof chrome.downloads.onChanged._emit, dl: String(chrome.downloads.download).slice(0, 60) });
       const id = await chrome.downloads.download({ url: 'http://127.0.0.1:${port}/file.txt', filename: 'lumen-selftest/test.txt', conflictAction: 'overwrite' });
       const done = await new Promise((res) => {
-        const to = setTimeout(() => res('timeout'), 15000);
+        const to = setTimeout(() => res('timeout'), 8000);
         chrome.downloads.onChanged.addListener((d) => { if (d.id === id && d.state && d.state.current !== 'in_progress') { clearTimeout(to); res(d.state.current); } });
       });
       const [it] = await chrome.downloads.search({ id });
@@ -197,7 +198,8 @@ async function run({ getWin, browseSes, ext, adblock }) {
       win.webContents.send('tab:open', { url: `chrome-extension://${id}/popup.html`, active: false });
       const extPage = await until(() => WC.getAllWebContents().find((w) => w.getURL().startsWith(`chrome-extension://${id}/popup.html`) && !w.isLoading()), 15000);
       if (extPage) await extPage.executeJavaScript(`chrome.runtime.sendMessage('run')`).catch((e) => console.error(e));
-      await until(() => reports.done, 25000);
+      await until(() => reports.done, 45000);
+      console.log('[selftest] dlDiag', JSON.stringify(reports.dlDiag || null));
       // Seiten-Tab wieder aktivieren war nicht nötig: activeTab misst den aktiven Tab zum Zeitpunkt der Abfrage
     }
     console.log('[selftest] diagWorker', JSON.stringify(reports.diagWorker || null));
@@ -252,6 +254,16 @@ async function run({ getWin, browseSes, ext, adblock }) {
     ok('vdh.install', vdh && vdh.id, vdh && (vdh.error || `${vdh.name} ${vdh.version} MV${vdh.mv}`));
     if (vdh && vdh.id) {
       await sleep(4000);
+      try {
+        const e = browseSes.extensions.getExtension(vdhId);
+        const m = e.manifest;
+        const snippets = [];
+        const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.m?js$/.test(f.name)) { const t = fs.readFileSync(p, 'utf8'); let i = t.indexOf('onFocusChanged'); while (i >= 0 && snippets.length < 4) { snippets.push(path.relative(e.path, p) + ': ' + t.slice(Math.max(0, i - 160), i + 40).replace(/\s+/g, ' ')); i = t.indexOf('onFocusChanged', i + 1); } } } };
+        walk(e.path);
+        console.log('[selftest] vdh manifest', JSON.stringify({ background: m.background, permissions: m.permissions, host: m.host_permissions, minChrome: m.minimum_chrome_version }));
+        console.log('[selftest] vdh snippets', JSON.stringify(snippets));
+        console.log('[selftest] vdh lifecycle', JSON.stringify(require('./store').data.extState[vdhId] || null));
+      } catch (err) { console.log('[selftest] vdh diag error', String(err)); }
       const videoUrl = `http://video.lumen-test.com:${port}/video`;
       win.webContents.send('tab:open', { url: videoUrl, active: true });
       await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(videoUrl) && !w.isLoading()), 20000);

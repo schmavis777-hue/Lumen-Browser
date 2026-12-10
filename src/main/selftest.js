@@ -85,7 +85,6 @@ async function run({ getWin, browseSes, ext, adblock }) {
       reports[u.searchParams.get('k')] = v;
       rs.writeHead(200, { 'access-control-allow-origin': '*' }); rs.end('ok'); return;
     }
-    rs.writeHead(200, { 'content-type': 'text/html' });
     if (u.pathname === '/file.txt') { rs.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="file.txt"' }); rs.end('Lumen Download-Test'); return; }
     if (u.pathname === '/clip.mp4') {
       const size = 2 * 1024 * 1024;
@@ -93,11 +92,13 @@ async function run({ getWin, browseSes, ext, adblock }) {
       rs.end(Buffer.alloc(size)); return;
     }
     if (u.pathname === '/video') {
+      rs.writeHead(200, { 'content-type': 'text/html' });
       rs.end(`<!doctype html><title>Video-Test</title><h1>Video</h1><video src="/clip.mp4" controls autoplay muted width="480"></video>
         <script>fetch('/clip.mp4').catch(()=>{});</script>`);
       return;
     }
     if (u.pathname === '/ads') {
+      rs.writeHead(200, { 'content-type': 'text/html' });
       rs.end(`<!doctype html><title>Ads</title><h1>Werbung</h1>
         <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
         <script src="https://www.googletagmanager.com/gtag/js?id=G-TEST123"></script>
@@ -108,6 +109,7 @@ async function run({ getWin, browseSes, ext, adblock }) {
         <div class="advertisement" style="height:50px">ad</div><div id="google_ads_frame" style="height:50px">ad</div>`);
       return;
     }
+    rs.writeHead(200, { 'content-type': 'text/html' });
     rs.end(`<!doctype html><title>Selftest ${u.pathname}</title><p>Lumen</p>`);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

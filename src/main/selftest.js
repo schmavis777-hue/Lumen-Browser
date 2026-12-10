@@ -30,9 +30,11 @@ function writeFixture(dir, port) {
     content_scripts: [{ matches: ['http://127.0.0.1/*'], js: ['cs.js'], run_at: 'document_end' }]
   }));
   fs.writeFileSync(path.join(dir, 'popup.html'), '<!doctype html><body style="width:200px;height:80px">Popup <script src="popup.js"></script></body>');
-  fs.writeFileSync(path.join(dir, 'popup.js'), `fetch('http://127.0.0.1:${port}/report?k=popup&v=1');`);
+  fs.writeFileSync(path.join(dir, 'popup.js'), `fetch('http://127.0.0.1:${port}/report?k=popup&v=1');
+fetch('http://127.0.0.1:${port}/report?k=diagPage&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, keys: Object.keys(chrome) })));`);
   fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.lumenCs = '1';`);
   fs.writeFileSync(path.join(dir, 'bg.js'), `
+fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
 const R = (k, v) => fetch('http://127.0.0.1:${port}/report?k=' + k + '&v=' + encodeURIComponent(JSON.stringify(v))).catch(() => {});
 async function t(k, fn) { try { R(k, { ok: true, v: await fn() }); } catch (e) { R(k, { ok: false, e: String(e && e.message || e) }); } }
 chrome.runtime.onInstalled.addListener(() => {
@@ -102,6 +104,17 @@ async function run({ getWin, browseSes, ext, adblock }) {
   setTimeout(() => { ok('timeout', false, 'Gesamtzeit überschritten'); finish(1); }, 240000);
 
   try {
+    const diag = {};
+    try { diag.preloads = browseSes.getPreloadScripts().map((p) => ({ type: p.type, file: p.filePath, exists: fs.existsSync(p.filePath) })); } catch (e) { diag.preloads = String(e); }
+    try {
+      const main = require.resolve('electron-chrome-extensions');
+      let d = path.dirname(main); while (d.length > 3 && !fs.existsSync(path.join(d, 'package.json'))) d = path.dirname(d);
+      diag.ecxVersion = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')).version;
+    } catch (e) { diag.ecxVersion = String(e); }
+    const swLog = [];
+    browseSes.serviceWorkers.on('console-message', (_e, m) => { swLog.push(`${m.level || ''} ${m.message} @${m.sourceUrl || ''}:${m.lineNumber || ''}`); });
+    res.diag = { ok: true, info: diag };
+    console.log('[selftest] diag', JSON.stringify(diag));
     const win = await until(() => getWin(), 20000);
     await until(() => !win.webContents.isLoading(), 20000);
     await sleep(1500);
@@ -146,6 +159,9 @@ async function run({ getWin, browseSes, ext, adblock }) {
       await until(() => reports.done, 25000);
       // Seiten-Tab wieder aktivieren war nicht nötig: activeTab misst den aktiven Tab zum Zeitpunkt der Abfrage
     }
+    console.log('[selftest] diagWorker', JSON.stringify(reports.diagWorker || null));
+    console.log('[selftest] diagPage', JSON.stringify(reports.diagPage || null));
+    console.log('[selftest] swLog', JSON.stringify(swLog.slice(0, 30)));
     const rep = (k) => reports[k] || { ok: false, e: 'keine Meldung' };
     ok('api.contextMenus', rep('contextMenus').ok, rep('contextMenus'));
     ok('api.storage', rep('storage').ok && rep('storage').v === true, rep('storage'));

@@ -417,7 +417,7 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
         const pw = await until(() => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && w.webContents.getURL().includes(vdhId)), 10000);
         if (!pw) return null;
         await sleep(4000);
-        const txt = await pw.webContents.executeJavaScript(`(() => { const out = []; const walk = (n) => { if (!n) return; if (n.nodeType === 3) { const t = n.textContent.trim(); if (t) out.push(t); return; } if (n.shadowRoot) walk(n.shadowRoot); for (const c of n.childNodes) walk(c); }; walk(document.body); return out.join(' | ').slice(0, 1500); })()`).catch((e) => 'Fehler ' + e);
+        const txt = await pw.webContents.executeJavaScript(`(() => { const out = []; const walk = (n) => { if (!n) return; if (n.nodeType === 3) { const t = n.textContent.trim(); if (t) out.push(t); return; } if (n.nodeType === 1 && /^(STYLE|SCRIPT|TEMPLATE)$/.test(n.nodeName)) return; if (n.shadowRoot) walk(n.shadowRoot); for (const c of n.childNodes) walk(c); }; walk(document.body); return out.join(' | ').slice(0, 1500); })()`).catch((e) => 'Fehler ' + e);
         try { pw.close(); } catch (_) { /* egal */ }
         return txt;
       };

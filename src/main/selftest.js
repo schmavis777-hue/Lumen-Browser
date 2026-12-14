@@ -87,7 +87,15 @@ chrome.runtime.onMessage.addListener((m) => {
         { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Lumen-Test', operation: 'set', value: 'ok' }] }, condition: { urlFilter: '/echo-headers', resourceTypes: ['xmlhttprequest', 'other'] } },
         { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/blocked-by-rule', resourceTypes: ['xmlhttprequest', 'other'] } }
       ] });
-      const r = await chrome.runtime.sendMessage({ to: 'offscreen', dnr: 1 });
+      // Regeln wirken auf Anfragen von Webseiten: die Testseite selbst fragt an
+      const tab = (await chrome.tabs.query({})).find((x) => String(x.url).includes('/page'));
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: async (base) => {
+        const echo = await (await fetch(base + '/echo-headers')).json();
+        let blocked = false;
+        try { await fetch(base + '/blocked-by-rule'); } catch (_) { blocked = true; }
+        return { header: echo['x-lumen-test'] || null, blocked };
+      }, args: ['http://127.0.0.1:${port}'] });
+      const r = res && res.result;
       const rules = await chrome.declarativeNetRequest.getSessionRules();
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1, 2] });
       await chrome.offscreen.closeDocument();

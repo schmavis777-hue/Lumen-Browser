@@ -484,6 +484,8 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady, medi
       const vf = await openAndList(`http://video.lumen-test.com:${port}/video`, (r) => r.items.some((i) => i.kind === 'file'));
       const fileItem = vf.l && vf.l.items.find((i) => i.kind === 'file');
       ok('media.detectsFile', !!fileItem, vf.l);
+      const btn = await until(() => ui(`(() => { const b = document.querySelector('#mediaBtn'); const r = b.getBoundingClientRect(); return b.classList.contains('has') && r.width > 0 && getComputedStyle(b).display !== 'none' ? document.querySelector('#mediaBadge').textContent : null; })()`), 8000);
+      ok('media.buttonShowsCount', btn === '1', btn);
       if (fileItem) {
         await media.download(vf.w.id, fileItem.id, 0);
         const f = await waitFile(/^Video-Test.*\.mp4$/, 20000);

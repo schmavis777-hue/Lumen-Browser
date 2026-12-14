@@ -423,6 +423,7 @@ body.html-fs #revealZone{display:none}
 .defstate.ok{background:var(--accSoft);color:var(--acc)}
 .defstate .i{width:14px;height:14px}
 
-#mediaBtn{color:var(--acc)}
-#mediaBtn[hidden]{display:none}
+#mediaBtn{opacity:.45}
+#mediaBtn.has{opacity:1;color:var(--acc)}
+#mediaBadge:empty{display:none}
 .dl .err{color:#ff8a75;font-size:12.5px;margin-top:4px}

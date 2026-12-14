@@ -241,7 +241,7 @@ function filterMatches(f, det) {
 function updateDemand() {
   const ev = new Set();
   for (const sub of wrSubs.values()) for (const e of Object.keys(sub.filters)) ev.add(e);
-  hub.setDemand([...ev]);
+  hub.setDemand('ext', [...ev]);
 }
 // filters: { Ereignis: [ { urls, types, tabId }, … ] } – Ereignisse ohne Listener fehlen
 function wrSubscribe(key, info, filters) {
@@ -276,7 +276,7 @@ function wrDeliver(sub, event, det) {
     q.forEach(([e, x]) => sw.send('lumen-ext:wr', e, x));
   }).catch(() => { sub.queue.length = 0; }).finally(() => { sub.starting = null; });
 }
-hub.observe((event, d) => {
+hub.observe('ext', (event, d) => {
   if (!wrSubs.size || !ses) return;
   if (/^(chrome-extension|devtools|chrome):/.test(d.url)) return;
   let det = null;

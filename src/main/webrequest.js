@@ -10,8 +10,9 @@
 const BLOCKING = ['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived'];
 const OBSERVE_ONLY = ['onSendHeaders', 'onResponseStarted', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'];
 const handlers = { onBeforeRequest: [], onBeforeSendHeaders: [], onHeadersReceived: [] }; // { fn, urls }
-let observer = null;
-let demand = {}; // Ereignis → true, wenn eine Erweiterung es beobachtet
+const observers = new Map(); // Name → Funktion (z. B. 'ext' für Erweiterungen, 'media' für den Video-Downloader)
+const demandBy = new Map(); // Name → Set der beobachteten Ereignisse
+let demand = {}; // Ereignis → true, wenn irgendein Beobachter es braucht
 let ses = null;
 const registered = {}; // Ereignis → Filter-Schlüssel
 
@@ -30,8 +31,12 @@ function urlOk(urls, url) {
 }
 
 function emit(event, details) {
-  if (!observer || !demand[event]) return;
-  try { observer(event, details); } catch (err) { console.error('[webrequest]', event, err); }
+  if (!demand[event]) return;
+  for (const [name, fn] of observers) {
+    const want = demandBy.get(name);
+    if (!want || !want.has(event)) continue;
+    try { fn(event, details); } catch (err) { console.error('[webrequest]', name, event, err); }
+  }
 }
 
 // Blockierende Kette: jeder Handler bekommt (details, next) und ruft next(antwort) genau einmal.
@@ -93,10 +98,11 @@ function install(s) { ses = s; refresh(); }
 // urls: optionale Einschränkung, z. B. ['https://accounts.google.com/*']
 function addHandler(event, fn, urls) { handlers[event].push({ fn, urls: urls || null }); refresh(); }
 function removeHandler(event, fn) { handlers[event] = handlers[event].filter((h) => h.fn !== fn); refresh(); }
-function observe(fn) { observer = fn; }
-function setDemand(events) {
+function observe(name, fn) { observers.set(name, fn); }
+function setDemand(name, events) {
+  demandBy.set(name, new Set(events || []));
   const next = {};
-  for (const e of events || []) next[e] = true;
+  for (const set of demandBy.values()) for (const e of set) next[e] = true;
   const changed = BLOCKING.concat(OBSERVE_ONLY).some((e) => !!next[e] !== !!demand[e]);
   demand = next;
   if (changed) refresh();

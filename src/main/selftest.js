@@ -118,7 +118,7 @@ chrome.runtime.onMessage.addListener((m) => {
 `);
 }
 
-async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
+async function run({ getWin, browseSes, ext, adblock, startTimes, extReady, media }) {
   const out = process.env.LUMEN_SELFTEST;
   const res = {};
   const reports = {};
@@ -139,6 +139,20 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
       const size = 2 * 1024 * 1024;
       rs.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'accept-ranges': 'bytes' });
       rs.end(Buffer.alloc(size)); return;
+    }
+    const HLS_DIR = process.env.LUMEN_TEST_HLS_DIR;
+    if (HLS_DIR && u.pathname.startsWith('/real/')) {
+      const f = path.join(HLS_DIR, path.basename(u.pathname));
+      if (!fs.existsSync(f)) { rs.writeHead(404); rs.end(); return; }
+      const ct = f.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : f.endsWith('.ts') ? 'video/mp2t' : 'application/octet-stream';
+      rs.writeHead(200, { 'content-type': ct }); rs.end(fs.readFileSync(f)); return;
+    }
+    if (u.pathname === '/real-page' || u.pathname === '/real-enc-page') {
+      const pl = u.pathname === '/real-page' ? '/real/master.m3u8' : '/real/enc.m3u8';
+      rs.writeHead(200, { 'content-type': 'text/html' });
+      rs.end(`<!doctype html><title>${u.pathname === '/real-page' ? 'Echter Stream' : 'Verschluesselter Stream'}</title><video id="v" muted></video>
+        <script>fetch('${pl}').then((r) => r.text()).then(() => { document.body.dataset.ok = 1; });</script>`);
+      return;
     }
     if (u.pathname === '/hls/master.m3u8') {
       rs.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' });
@@ -443,6 +457,65 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
       if (vpage) { win.webContents.send('tab:open', { url: videoUrl, active: true }); await sleep(4000); console.log('[selftest] vdh popup (mp4)', JSON.stringify(await popupText())); }
       const titles = await ui(`[...document.querySelector('#extActions').shadowRoot.querySelectorAll('.action')].map((x) => (x.id || '') + ':' + (x.title || ''))`).catch(() => null);
       console.log('[selftest] vdh actions', JSON.stringify(titles));
+    }
+
+    // 8c) Eingebauter Video-Downloader
+    {
+      const dlDir = app.getPath('downloads');
+      const waitFile = async (re, ms) => until(() => {
+        let f = null;
+        try { f = fs.readdirSync(dlDir).find((n) => re.test(n) && !n.endsWith('.part')); } catch (_) { /* weiter */ }
+        return f ? path.join(dlDir, f) : null;
+      }, ms);
+      const openAndList = async (url, want) => {
+        win.webContents.send('tab:open', { url, active: true });
+        const w = await until(() => WC.getAllWebContents().find((x) => x.session === browseSes && x.getURL().startsWith(url) && !x.isLoading()), 20000);
+        const l = w ? await until(() => { const r = media.list(w.id); return r.items.length && want(r) ? r : null; }, 15000) : null;
+        return { w, l };
+      };
+      const probe = (f) => {
+        try {
+          const out = require('child_process').execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:format=duration,format_name', '-of', 'json', f], { encoding: 'utf8' });
+          const j = JSON.parse(out);
+          return { streams: j.streams.map((x) => `${x.codec_type}:${x.codec_name}`), duration: Math.round(Number(j.format.duration) * 10) / 10, format: j.format.format_name };
+        } catch (e) { return { error: String(e.message || e).slice(0, 200) }; }
+      };
+      // Direkte Videodatei (/video lädt clip.mp4 mit 2 MB)
+      const vf = await openAndList(`http://video.lumen-test.com:${port}/video`, (r) => r.items.some((i) => i.kind === 'file'));
+      const fileItem = vf.l && vf.l.items.find((i) => i.kind === 'file');
+      ok('media.detectsFile', !!fileItem, vf.l);
+      if (fileItem) {
+        await media.download(vf.w.id, fileItem.id, 0);
+        const f = await waitFile(/^Video-Test.*\.mp4$/, 20000);
+        ok('media.downloadsFile', f && fs.statSync(f).size === 2 * 1024 * 1024, f && fs.statSync(f).size);
+      }
+      // Testseite mit unechten Segmenten: Stream wird erkannt
+      const hf = await openAndList(`http://stream.lumen-test.com:${port}/hls-page`, (r) => r.items.some((i) => i.kind === 'hls'));
+      const hItem = hf.l && hf.l.items.find((i) => i.kind === 'hls');
+      ok('media.detectsHlsMaster', !!hItem && hItem.variants.length === 2 && hItem.variants[0].height === 720 && hf.l.items.filter((i) => i.kind === 'hls').length === 1, hf.l);
+      if (process.env.LUMEN_TEST_HLS_DIR) {
+        // Echter Stream (ffmpeg): 720p herunterladen, muss eine MP4 mit Bild und Ton sein
+        const rf = await openAndList(`http://real.lumen-test.com:${port}/real-page`, (r) => r.items.some((i) => i.kind === 'hls' && i.variants.length === 2));
+        const rItem = rf.l && rf.l.items.find((i) => i.kind === 'hls');
+        ok('media.realStreamDetected', !!rItem, rf.l);
+        if (rItem) {
+          await media.download(rf.w.id, rItem.id, 0);
+          const f = await waitFile(/^Echter Stream 720p.*\.(mp4|ts)$/, 60000);
+          const head = f ? fs.readFileSync(f).subarray(4, 8).toString() : null;
+          const pr = f ? probe(f) : null;
+          ok('media.realStreamMp4', !!f && f.endsWith('.mp4') && head === 'ftyp' && pr && (pr.streams || []).includes('video:h264') && (pr.streams || []).includes('audio:aac') && pr.duration >= 7 && pr.duration <= 9, { f, head, pr });
+        }
+        // AES-128-verschlüsselter Stream
+        const ef = await openAndList(`http://enc.lumen-test.com:${port}/real-enc-page`, (r) => r.items.some((i) => i.kind === 'hls'));
+        const eItem = ef.l && ef.l.items.find((i) => i.kind === 'hls');
+        ok('media.encryptedDetected', !!eItem && !eItem.drm, ef.l);
+        if (eItem) {
+          await media.download(ef.w.id, eItem.id, 0);
+          const f = await waitFile(/^Verschluesselter Stream.*\.(mp4|ts)$/, 60000);
+          const pr = f ? probe(f) : null;
+          ok('media.encryptedDecrypted', !!f && pr && (pr.streams || []).includes('video:h264') && pr.duration >= 7, { f, pr });
+        }
+      }
     }
 
     // 9) Werbeblocker

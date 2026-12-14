@@ -201,7 +201,7 @@
       try { t.wcId = wv.getWebContentsId(); } catch (_) { t.wcId = null; }
       if (t.type !== 'web' || !t.wcId) return;
       if (t.extReq) { L.ext.tabReady(t.extReq, t.wcId); t.extReq = null; }
-      if (isAct()) { L.ext.select(t.wcId); updateShield(); }
+      if (isAct()) { L.ext.select(t.wcId); updateShield(); updateMediaBtn(); }
     });
     wv.addEventListener('dom-ready', () => {
       t.ready = true;
@@ -359,6 +359,7 @@
     updateToolbar();
     if (t.wcId && t.type === 'web') L.ext.select(t.wcId);
     updateShield();
+    updateMediaBtn();
     renderError();
     closeFind();
     hidePwBubble();
@@ -1225,6 +1226,52 @@
   L.on('ext:select-tab', (wcId) => { const t = tabByWc(wcId); if (t) activate(t.id); });
   L.on('ext:remove-tab', (wcId) => { const t = tabByWc(wcId); if (t) closeTab(t.id); });
 
+  // ---------- Video-Downloader ----------
+  const mediaCounts = new Map();
+  function updateMediaBtn() {
+    const t = activeTab();
+    const n = t && t.wcId && t.type === 'web' ? (mediaCounts.get(t.wcId) || 0) : 0;
+    $('#mediaBtn').hidden = !n;
+    $('#mediaBadge').textContent = n > 9 ? '9+' : String(n);
+  }
+  L.on('media:changed', (d) => {
+    mediaCounts.set(d.wcId, d.count);
+    const t = activeTab();
+    if (t && t.wcId === d.wcId) updateMediaBtn();
+  });
+  const fmtSize = (b) => (!b ? '' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+  $('#mediaBtn').addEventListener('click', async (e) => {
+    const t = activeTab();
+    if (!t || !t.wcId) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const data = await L.media.list(t.wcId).catch(() => null);
+    if (!data || !data.items.length) { toast('Auf dieser Seite wurde kein Video gefunden'); return; }
+    const items = [{ head: (data.title || 'Videos auf dieser Seite').slice(0, 60) }];
+    const dl = (it, v) => async () => {
+      try { await L.media.download(t.wcId, it.id, v); } catch (err) { toast('Download nicht möglich: ' + cleanErr(err)); }
+    };
+    for (const it of data.items) {
+      if (it.kind === 'hls') {
+        if (it.drm) { items.push({ label: 'Stream mit DRM-Schutz – nicht möglich', icon: 'lock', disabled: true }); continue; }
+        if (it.live) { items.push({ label: 'Livestream – nicht möglich', icon: 'warn', disabled: true }); continue; }
+        for (const v of it.variants) {
+          const q = v.height ? `${v.height}p` : 'Stream';
+          const extra = [it.duration, v.bandwidth ? `≈ ${fmtSize(v.bandwidth / 8 * (durSec(it.duration) || 0))}` : ''].filter((x) => x && !/≈ $/.test(x)).join(' · ');
+          items.push({ label: `${q} · MP4${extra ? ' · ' + extra : ''}${v.separateAudio ? ' · Ton separat' : ''}`, icon: 'download', fn: dl(it, v.index) });
+        }
+      } else {
+        const ext = (it.mime.split('/')[1] || 'Video').toUpperCase().replace('QUICKTIME', 'MOV').replace('MPEG', 'MP3');
+        items.push({ label: `${it.mime.startsWith('audio/') ? 'Audio' : 'Video'} · ${ext}${it.size ? ' · ' + fmtSize(it.size) : ''}`, icon: 'download', fn: dl(it, 0) });
+      }
+    }
+    items.push({ sep: true }, { label: 'Downloads anzeigen', icon: 'folder', fn: () => openPanel('downloads') });
+    showMenu(items, r.left, r.bottom + 6);
+  });
+  function durSec(s) {
+    if (!s) return 0;
+    return s.split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
+  }
+
   // ---------- Werbeblocker ----------
   const abCounts = new Map();
   let abState = null;
@@ -1313,7 +1360,7 @@
       if (VIEWABLE.test(d.path || d.name)) toast(`Fertig: ${d.name}`, { label: 'Öffnen', fn: () => openURLs([fileURL(d.path)]) });
       else toast(`Fertig: ${d.name}`, { label: 'Im Ordner zeigen', fn: () => L.showItem(d.path) });
     }
-    if (d.state === 'interrupted' && prev && prev.state !== 'interrupted') toast(`Download unterbrochen: ${d.name}`);
+    if (d.state === 'interrupted' && (!prev || prev.state !== 'interrupted')) toast(`Download fehlgeschlagen: ${d.name}${d.error ? ' – ' + d.error : ''}`);
     renderDlBadge();
     if (panelName === 'downloads') renderPanel();
   });
@@ -1596,10 +1643,14 @@
     body.innerHTML = list.map((d) => {
       const p = d.total ? Math.round(d.received / d.total * 100) : 0;
       return `<div class="dl"><b>${esc(d.name)}</b><small>${ST[d.state] || d.state}${d.total ? ` · ${fmt(d.received || 0)} von ${fmt(d.total)}` : ''} · ${esc(hostOf(d.url))}</small>
-        ${d.state === 'progressing' || d.state === 'paused' ? `<div class="bar"><i style="width:${p}%"></i></div>` : ''}
+        ${d.state === 'progressing' || d.state === 'paused' ? `<div class="bar"><i style="width:${p}%"></i></div><div class="row" style="margin-top:8px"><button class="btn sm" data-cancel="${d.id}">${icon('x')}Abbrechen</button></div>` : ''}
+        ${d.error ? `<div class="err">${esc(d.error)}</div>` : ''}
+        ${d.audioPath ? `<small>Ton als eigene Datei: ${esc(d.audioPath.split(/[\\/]/).pop())}</small>` : ''}
         ${d.state === 'completed' ? `<div class="row" style="margin-top:8px">${VIEWABLE.test(d.path || d.name) ? `<button class="btn sm" data-view="${d.id}">${icon('open')}In Lumen öffnen</button>` : ''}<button class="btn sm" data-show="${d.id}">${icon('folder')}Im Ordner zeigen</button></div>` : ''}</div>`;
     }).join('');
     body.onclick = (e) => {
+      const c = e.target.closest('[data-cancel]');
+      if (c) { L.dlCancel(+c.dataset.cancel); return; }
       const v = e.target.closest('[data-view]');
       if (v) { const d = downloads.get(+v.dataset.view); if (d) { closePanel(); openURLs([fileURL(d.path)]); } return; }
       const b = e.target.closest('[data-show]');

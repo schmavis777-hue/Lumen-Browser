@@ -1,7 +1,7 @@
 {
   "name": "lumen-browser",
   "productName": "Lumen Browser",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Lumen – eigener Browser mit Startseite, Tabs, Lesezeichen, Chrome-Erweiterungen, News und dem Lumen YouTube-Player",
   "main": "src/main/main.js",
   "author": "Lumen",

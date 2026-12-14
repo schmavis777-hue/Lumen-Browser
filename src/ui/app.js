@@ -2008,6 +2008,11 @@
     bookmarks = Array.isArray(st.bookmarks) ? st.bookmarks : [];
     L.info().then((i) => { window.__lumenInfo = i; }).catch(() => {});
     applySettings();
+    // Ist der zuletzt aktive Tab eine Webseite, kurz auf die Erweiterungen warten (höchstens 2,5 s),
+    // damit z. B. Dark Reader oder Werbeblocker-Skripte schon auf der ersten Seite greifen.
+    const ss = st.session;
+    const firstWeb = settings.restoreSession && ss && Array.isArray(ss.tabs) && ss.tabs[ss.active || 0] && ss.tabs[ss.active || 0].type === 'web';
+    if (firstWeb) await L.ext.ready().catch(() => {});
     restoreSession(st.session);
     L.history.get().then((h) => { hist = h || []; }).catch(() => {});
     refreshExtBar();

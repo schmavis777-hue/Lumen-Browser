@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('lumen', {
     toggle: (key, on) => inv('ext:toggle', key, on),
     remove: (key) => inv('ext:remove', key),
     update: () => inv('ext:update'),
+    ready: () => inv('ext:ready'),
     select: (wcId) => ipcRenderer.send('ext:select', wcId),
     tabReady: (req, wcId) => ipcRenderer.send('ext:tab-ready', req, wcId)
   },

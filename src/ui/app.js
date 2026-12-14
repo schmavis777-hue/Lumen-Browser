@@ -1231,8 +1231,9 @@
   function updateMediaBtn() {
     const t = activeTab();
     const n = t && t.wcId && t.type === 'web' ? (mediaCounts.get(t.wcId) || 0) : 0;
-    $('#mediaBtn').hidden = !n;
-    $('#mediaBadge').textContent = n > 9 ? '9+' : String(n);
+    $('#mediaBtn').classList.toggle('has', n > 0);
+    $('#mediaBtn').title = n ? `${n} ${n === 1 ? 'Video' : 'Videos'} auf dieser Seite herunterladen` : 'Video-Downloader – auf dieser Seite noch kein Video gefunden';
+    $('#mediaBadge').textContent = n ? (n > 9 ? '9+' : String(n)) : '';
   }
   L.on('media:changed', (d) => {
     mediaCounts.set(d.wcId, d.count);
@@ -1242,10 +1243,18 @@
   const fmtSize = (b) => (!b ? '' : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
   $('#mediaBtn').addEventListener('click', async (e) => {
     const t = activeTab();
-    if (!t || !t.wcId) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const data = await L.media.list(t.wcId).catch(() => null);
-    if (!data || !data.items.length) { toast('Auf dieser Seite wurde kein Video gefunden'); return; }
+    const data = t && t.wcId && t.type === 'web' ? await L.media.list(t.wcId).catch(() => null) : null;
+    if (!data || !data.items.length) {
+      showMenu([
+        { head: 'Video-Downloader' },
+        { label: 'Noch kein Video gefunden – starte das Video auf der Seite', icon: 'play', disabled: true },
+        { label: 'Nicht möglich: YouTube, Netflix & Co. (DRM), Livestreams', icon: 'warn', disabled: true },
+        { sep: true },
+        { label: 'Downloads anzeigen', icon: 'folder', fn: () => openPanel('downloads') }
+      ], r.left, r.bottom + 6);
+      return;
+    }
     const items = [{ head: (data.title || 'Videos auf dieser Seite').slice(0, 60) }];
     const dl = (it, v) => async () => {
       try { await L.media.download(t.wcId, it.id, v); } catch (err) { toast('Download nicht möglich: ' + cleanErr(err)); }

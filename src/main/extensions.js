@@ -30,6 +30,7 @@ globalThis.fetch = function lumenFetch(input, init) {
 const cws = require('electron-chrome-web-store');
 const store = require('./store');
 const hub = require('./webrequest');
+const extApis = require('./ext-apis');
 
 let ses = null;
 let dir = null;
@@ -289,6 +290,13 @@ hub.observe((event, d) => {
   }
 });
 
+const API_PERM = { offscreen: ['offscreen'], dnr: ['declarativeNetRequest', 'declarativeNetRequestWithHostAccess', 'declarativeNetRequestFeedback'], sidePanel: ['sidePanel'] };
+function apiCall(id, ns, op, arg) {
+  const need = API_PERM[ns];
+  if (!need || !need.some((p) => hasPerm(id, p))) throw new Error(`Permission für ${ns} fehlt`);
+  return extApis.call(id, ns, op, arg);
+}
+
 const hookedWorkers = new WeakSet();
 function setupLifecycle() {
   // MV2-Hintergrundseiten (Frames) melden sich über ipcMain, Service Worker über ihr eigenes ipc
@@ -296,6 +304,7 @@ function setupLifecycle() {
   ipcMain.handle('lumen-ext:start', (e, id, version) => (fromExt(e.sender, id) ? lifecycleStart(id, version) : null));
   ipcMain.on('lumen-ext:menus', (e, id, list) => { if (fromExt(e.sender, id)) lifecycleMenus(id, list); });
   ipcMain.handle('lumen-ext:dl', (e, id, op, arg) => { if (!fromExt(e.sender, id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
+  ipcMain.handle('lumen-ext:api', (e, id, ns, op, arg) => { if (!fromExt(e.sender, id)) throw new Error('Nicht erlaubt'); return apiCall(id, ns, op, arg); });
   ipcMain.on('lumen-ext:wr-sub', (e, id, events) => {
     if (!fromExt(e.sender, id) || !hasPerm(id, 'webRequest')) return;
     const key = `${id}|wc|${e.sender.id}`;
@@ -314,6 +323,7 @@ function setupLifecycle() {
     sw.ipc.handle('lumen-ext:start', (_e, id, version) => (own(id) ? lifecycleStart(id, version) : null));
     sw.ipc.on('lumen-ext:menus', (_e, id, list) => { if (own(id)) lifecycleMenus(id, list); });
     sw.ipc.handle('lumen-ext:dl', (_e, id, op, arg) => { if (!own(id)) throw new Error('Nicht erlaubt'); return dlOp(id, op, arg); });
+    sw.ipc.handle('lumen-ext:api', (_e, id, ns, op, arg) => { if (!own(id)) throw new Error('Nicht erlaubt'); return apiCall(id, ns, op, arg); });
     sw.ipc.on('lumen-ext:wr-sub', (_e, id, events) => {
       if (!own(id) || !hasPerm(id, 'webRequest')) return;
       const key = `${id}|sw`;
@@ -458,9 +468,10 @@ async function init(o) {
   });
   o.uiSession && ElectronChromeExtensions.handleCRXProtocol(o.uiSession);
   setupLifecycle(); // nach electron-chrome-extensions, damit chrome.contextMenus schon da ist
+  extApis.init({ session: ses, openTab: (url) => send('tab:open', { url, active: true }) });
 
   ses.extensions.on('extension-loaded', (_e, ext) => { send('ext:changed'); startWorker(ext); });
-  ses.extensions.on('extension-unloaded', () => send('ext:changed'));
+  ses.extensions.on('extension-unloaded', (_e, x) => { send('ext:changed'); if (x && x.id) { try { extApis.contexts(x.id).length && extApis.call(x.id, 'offscreen', 'closeDocument'); } catch (_) { /* egal */ } } });
 
   migrateOldLayout();
 
@@ -485,15 +496,18 @@ async function init(o) {
     }
   });
 
+  // Alle gleichzeitig laden statt nacheinander (schnellerer Start)
+  const jobs = [];
   for (const [id, p] of Object.entries(discoverStore())) {
     if (isDisabled(id)) continue;
-    try { await loadPath(p); } catch (err) { console.error('[ext] load', id, err && err.message); }
+    jobs.push(loadPath(p).catch((err) => console.error('[ext] load', id, err && err.message)));
   }
   for (const e of Object.values(data().extensions)) {
     if (e.source !== 'unpacked' || e.enabled === false) continue;
     if (!fs.existsSync(path.join(e.path || '', 'manifest.json'))) { e.error = 'Ordner nicht gefunden'; continue; }
-    try { const x = await loadPath(e.path); e.id = x.id; e.error = null; } catch (err) { e.error = String(err && err.message || err); }
+    jobs.push(loadPath(e.path).then((x) => { e.id = x.id; e.error = null; }, (err) => { e.error = String(err && err.message || err); }));
   }
+  await Promise.all(jobs);
   store.save();
 }
 
@@ -631,6 +645,7 @@ async function remove(key) {
   } else {
     await cws.uninstallExtension(key, { session: ses, extensionsPath: dir }).catch(() => {});
     delete data().extState[key];
+    extApis.forget(key);
     fs.rmSync(path.join(dir, key), { recursive: true, force: true });
     setDisabled(key, false);
   }

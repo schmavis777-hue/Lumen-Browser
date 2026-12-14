@@ -92,6 +92,7 @@ function refresh() {
 function install(s) { ses = s; refresh(); }
 // urls: optionale Einschränkung, z. B. ['https://accounts.google.com/*']
 function addHandler(event, fn, urls) { handlers[event].push({ fn, urls: urls || null }); refresh(); }
+function removeHandler(event, fn) { handlers[event] = handlers[event].filter((h) => h.fn !== fn); refresh(); }
 function observe(fn) { observer = fn; }
 function setDemand(events) {
   const next = {};
@@ -101,4 +102,4 @@ function setDemand(events) {
   if (changed) refresh();
 }
 
-module.exports = { install, addHandler, observe, setDemand };
+module.exports = { install, addHandler, removeHandler, observe, setDemand };

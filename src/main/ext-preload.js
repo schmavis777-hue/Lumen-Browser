@@ -45,7 +45,9 @@ if (relevant && typeof contextBridge.executeInMainWorld === 'function') {
             Reason: { TESTING: 'TESTING', AUDIO_PLAYBACK: 'AUDIO_PLAYBACK', IFRAME_SCRIPTING: 'IFRAME_SCRIPTING', DOM_SCRAPING: 'DOM_SCRAPING', BLOBS: 'BLOBS', DOM_PARSER: 'DOM_PARSER', USER_MEDIA: 'USER_MEDIA', DISPLAY_MEDIA: 'DISPLAY_MEDIA', WEB_RTC: 'WEB_RTC', CLIPBOARD: 'CLIPBOARD', LOCAL_STORAGE: 'LOCAL_STORAGE', WORKERS: 'WORKERS', BATTERY_STATUS: 'BATTERY_STATUS', MATCH_MEDIA: 'MATCH_MEDIA', GEOLOCATION: 'GEOLOCATION' }
           };
         }
-        if (perms0.some((p) => /^declarativeNetRequest/.test(p)) && !chrome.declarativeNetRequest) {
+        // Auch wenn Electron eine eigene declarativeNetRequest-Schnittstelle mitbringt: die speichert Regeln nur,
+        // wendet sie aber nicht an. Darum immer die von Lumen.
+        if (perms0.some((p) => /^declarativeNetRequest/.test(p))) {
           const ops = ['updateSessionRules', 'getSessionRules', 'updateDynamicRules', 'getDynamicRules', 'getAvailableStaticRuleCount', 'getEnabledRulesets', 'updateEnabledRulesets', 'updateStaticRules', 'isRegexSupported', 'getMatchedRules', 'setExtensionActionOptions', 'testMatchOutcome'];
           const dnr = {};
           ops.forEach((op) => { dnr[op] = api('dnr', op); });

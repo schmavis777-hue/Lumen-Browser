@@ -29,6 +29,17 @@ jobs:
           sudo apt-get install -y -qq libasound2t64 > /dev/null || sudo apt-get install -y -qq libasound2 > /dev/null
       - name: npm install
         run: npm install --no-audit --no-fund
+      - name: Test-Videos erzeugen (HLS, AES-128)
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p "$GITHUB_WORKSPACE/hls" && cd "$GITHUB_WORKSPACE/hls"
+          for r in 360:640x360 720:1280x720; do q=${r%%:*}; sz=${r#*:}
+            ffmpeg -loglevel error -f lavfi -i testsrc=duration=8:size=$sz:rate=25 -f lavfi -i sine=frequency=440:duration=8 -c:v libx264 -preset ultrafast -c:a aac -shortest -f hls -hls_time 2 -hls_playlist_type vod -hls_segment_filename "v${q}_%03d.ts" "v${q}.m3u8"; done
+          printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nv360.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\nv720.m3u8\n' > master.m3u8
+          openssl rand 16 > enc.key
+          printf 'enc.key\n%s\n%s\n' "$PWD/enc.key" "$(openssl rand -hex 16)" > keyinfo
+          ffmpeg -loglevel error -f lavfi -i testsrc=duration=8:size=640x360:rate=25 -f lavfi -i sine=frequency=330:duration=8 -c:v libx264 -preset ultrafast -c:a aac -shortest -f hls -hls_time 2 -hls_playlist_type vod -hls_key_info_file keyinfo -hls_segment_filename "enc_%03d.ts" enc.m3u8
+          ls; head -5 enc.m3u8
       - name: Chromium-Sandbox aktivieren (wie unter Windows)
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -42,6 +53,7 @@ jobs:
         env:
           LUMEN_SELFTEST: ${{ github.workspace }}/selftest.json
           ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
+          LUMEN_TEST_HLS_DIR: ${{ github.workspace }}/hls
         run: |
           set +e
           timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu > phase1.log 2>&1

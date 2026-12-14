@@ -6,9 +6,14 @@ const inv = (ch, ...a) => ipcRenderer.invoke(ch, ...a);
 // <browser-action-list>: Toolbar-Knöpfe der Erweiterungen (Popups, Badges, Rechtsklick-Menü)
 try { require('electron-chrome-extensions/browser-action').injectBrowserAction(); } catch (e) { console.error('[ext] browser-action', e); }
 const EVENTS = new Set(['shortcut', 'tab:open', 'lumen:play', 'lumen:queue', 'search', 'download', 'win:fullscreen', 'pw:offer',
-  'ext:changed', 'ext:create-tab', 'ext:select-tab', 'ext:remove-tab', 'adblock:count', 'adblock:changed']);
+  'ext:changed', 'media:changed', 'ext:create-tab', 'ext:select-tab', 'ext:remove-tab', 'adblock:count', 'adblock:changed']);
 
 contextBridge.exposeInMainWorld('lumen', {
+  media: {
+    list: (wcId) => inv('media:list', wcId),
+    download: (wcId, itemId, variant) => inv('media:download', wcId, itemId, variant)
+  },
+  dlCancel: (id) => inv('dl:cancel', id),
   preconnect: (origin) => ipcRenderer.send('net:preconnect', origin),
   platform: process.platform,
   getState: () => inv('store:get'),

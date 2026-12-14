@@ -8,6 +8,7 @@ const store = require('./store');
 const ext = require('./extensions'); // vor app.ready laden (registriert crx://)
 const adblock = require('./adblock');
 const webRequestHub = require('./webrequest');
+const media = require('./media');
 const passwords = require('./passwords');
 const defaults = require('./defaults');
 const YT = require('../shared/yt');
@@ -134,9 +135,12 @@ function setupPermissions(s) {
 
 // ---------- Downloads ----------
 let dlSeq = 0;
+const dlItems = new Map(); // Download-ID → DownloadItem (zum Abbrechen)
 function setupDownloads(s) {
   s.on('will-download', (_e, item) => {
     const id = ++dlSeq;
+    dlItems.set(id, item);
+    item.once('done', () => dlItems.delete(id));
     const base = () => ({ id, name: item.getFilename(), url: item.getURL(), total: item.getTotalBytes(), received: item.getReceivedBytes(), path: item.getSavePath() });
     send('download', { ...base(), state: 'progressing' });
     item.on('updated', (_ev, state) => send('download', { ...base(), state: state === 'interrupted' ? 'interrupted' : (item.isPaused() ? 'paused' : 'progressing') }));
@@ -489,6 +493,15 @@ function registerIpc() {
   ipcMain.handle('ext:toggle', (_e, key, on) => ext.toggle(key, on));
   ipcMain.handle('ext:remove', (_e, key) => ext.remove(key));
   ipcMain.handle('ext:update', () => ext.updateAll());
+  // Video-Downloader
+  ipcMain.handle('media:list', (_e, wcId) => media.list(wcId));
+  ipcMain.handle('media:download', (_e, wcId, itemId, variant) => media.download(wcId, itemId, variant));
+  ipcMain.handle('dl:cancel', (_e, id) => {
+    if (media.cancel(id)) return true;
+    const it = dlItems.get(id);
+    if (it) { it.cancel(); return true; }
+    return false;
+  });
   ipcMain.on('net:preconnect', (_e, origin) => {
     try { const u = new URL(origin); if (/^https?:$/.test(u.protocol)) browseSes.preconnect({ url: u.origin, numSockets: 1 }); } catch (_) { /* egal */ }
   });
@@ -577,9 +590,10 @@ app.whenReady().then(async () => {
   }).catch((e) => console.error('[ext]', e)).finally(() => { startTimes.extensions = Date.now(); });
   ipcMain.handle('ext:ready', () => Promise.race([extReady, new Promise((r) => setTimeout(r, 2500))]).then(() => true));
   adblock.init({ session: browseSes, userData: app.getPath('userData'), send }).catch((e) => console.error('[adblock]', e));
+  media.init({ session: browseSes, send, nextId: () => ++dlSeq });
   createWindow();
   win.once('show', () => { startTimes.window = Date.now(); });
-  if (process.env.LUMEN_SELFTEST) require('./selftest').run({ getWin: () => win, browseSes, ext, adblock, startTimes, extReady });
+  if (process.env.LUMEN_SELFTEST) require('./selftest').run({ getWin: () => win, browseSes, ext, adblock, startTimes, extReady, media });
   const startUrls = defaults.urlsFromArgs(process.argv).concat(pendingOpen.splice(0));
   if (startUrls.length) win.webContents.once('did-finish-load', () => setTimeout(() => startUrls.forEach((url) => send('tab:open', { url, active: true })), 300));
 });

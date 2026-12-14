@@ -87,6 +87,10 @@
 
     // ---------- Erweiterungen ----------
     'Werbeblocker': 'Ad blocker',
+    'Videos auf dieser Seite herunterladen': 'Download videos on this page', 'Videos herunterladen': 'Download videos',
+    'Videos auf dieser Seite': 'Videos on this page', 'Auf dieser Seite wurde kein Video gefunden': 'No video found on this page',
+    'Stream mit DRM-Schutz – nicht möglich': 'DRM-protected stream – not possible', 'Livestream – nicht möglich': 'Live stream – not possible',
+    'Downloads anzeigen': 'Show downloads', 'Abbrechen': 'Cancel',
     'System': 'System', 'Hardwarebeschleunigung': 'Hardware acceleration',
     'Die Grafikkarte zeichnet die Seiten. Bleiben Websites weiss oder flackern sie, schalte das aus. Wirkt nach einem Neustart von Lumen.': 'The graphics card draws pages. If websites stay white or flicker, turn this off. Takes effect after restarting Lumen.',
     'Wird nach einem Neustart von Lumen wirksam': 'Takes effect after restarting Lumen', 'Erweiterung hinzufügen': 'Add extension', 'Nach Updates suchen': 'Check for updates',
@@ -255,6 +259,10 @@
     [/^Download unterbrochen: (.+)$/, (a) => `Download interrupted: ${a}`],
     [/^Fertig: (.+)$/, (a) => `Done: ${a}`],
     [/^(Lädt|Pausiert|Fertig|Abgebrochen|Unterbrochen) · (.+)$/, (s, r) => `${tr1(s)} · ${r.replace(/ von /, ' of ')}`],
+    [/^Download fehlgeschlagen: (.+)$/, (x) => `Download failed: ${x}`],
+    [/^Download nicht möglich: (.+)$/, (x) => `Download not possible: ${x}`],
+    [/^Ton als eigene Datei: (.+)$/, (x) => `Audio as separate file: ${x}`],
+    [/^(\d+p|Stream) · MP4(.*)$/, (q, rest) => `${q} · MP4${rest.replace('Ton separat', 'separate audio')}`],
     [/^Werbeblocker: (\d+) blockiert$/, (n) => `Ad blocker: ${n} blocked`],
     [/^(\d+) blockiert auf dieser Seite$/, (n) => `${n} blocked on this page`],
     [/^Auf (.+) ausschalten$/, (h) => `Turn off on ${h}`],

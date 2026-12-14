@@ -485,15 +485,18 @@ async function init(o) {
     }
   });
 
+  // Alle gleichzeitig laden statt nacheinander (schnellerer Start)
+  const jobs = [];
   for (const [id, p] of Object.entries(discoverStore())) {
     if (isDisabled(id)) continue;
-    try { await loadPath(p); } catch (err) { console.error('[ext] load', id, err && err.message); }
+    jobs.push(loadPath(p).catch((err) => console.error('[ext] load', id, err && err.message)));
   }
   for (const e of Object.values(data().extensions)) {
     if (e.source !== 'unpacked' || e.enabled === false) continue;
     if (!fs.existsSync(path.join(e.path || '', 'manifest.json'))) { e.error = 'Ordner nicht gefunden'; continue; }
-    try { const x = await loadPath(e.path); e.id = x.id; e.error = null; } catch (err) { e.error = String(err && err.message || err); }
+    jobs.push(loadPath(e.path).then((x) => { e.id = x.id; e.error = null; }, (err) => { e.error = String(err && err.message || err); }));
   }
+  await Promise.all(jobs);
   store.save();
 }
 

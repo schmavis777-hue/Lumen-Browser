@@ -568,18 +568,24 @@ app.whenReady().then(async () => {
     select: (wcId) => send('ext:select-tab', wcId),
     remove: (wcId) => send('ext:remove-tab', wcId)
   });
-  await ext.init({
+  // Schneller Start: Das Fenster erscheint sofort, Erweiterungen laden parallel im Hintergrund.
+  // Nur der erste Webseiten-Tab wartet kurz darauf (ext:ready), damit Content-Scripts dort schon greifen.
+  startTimes.ready = Date.now();
+  const extReady = ext.init({
     session: browseSes, uiSession: session.defaultSession, userData: app.getPath('userData'),
     getWin: () => win, send, tt
-  }).catch((e) => console.error('[ext]', e));
+  }).catch((e) => console.error('[ext]', e)).finally(() => { startTimes.extensions = Date.now(); });
+  ipcMain.handle('ext:ready', () => Promise.race([extReady, new Promise((r) => setTimeout(r, 2500))]).then(() => true));
   adblock.init({ session: browseSes, userData: app.getPath('userData'), send }).catch((e) => console.error('[adblock]', e));
   createWindow();
-  if (process.env.LUMEN_SELFTEST) require('./selftest').run({ getWin: () => win, browseSes, ext, adblock });
+  win.once('show', () => { startTimes.window = Date.now(); });
+  if (process.env.LUMEN_SELFTEST) require('./selftest').run({ getWin: () => win, browseSes, ext, adblock, startTimes, extReady });
   const startUrls = defaults.urlsFromArgs(process.argv).concat(pendingOpen.splice(0));
   if (startUrls.length) win.webContents.once('did-finish-load', () => setTimeout(() => startUrls.forEach((url) => send('tab:open', { url, active: true })), 300));
 });
 
 const pendingOpen = [];
+const startTimes = { process: Date.now() - Math.round(process.uptime() * 1000) };
 app.on('open-file', (e, p) => { e.preventDefault(); const url = require('url').pathToFileURL(p).href; if (win) send('tab:open', { url, active: true }); else pendingOpen.push(url); });
 app.on('open-url', (e, url) => { e.preventDefault(); if (win) send('tab:open', { url, active: true }); else pendingOpen.push(url); });
 

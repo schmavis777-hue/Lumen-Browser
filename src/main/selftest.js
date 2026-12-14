@@ -77,7 +77,7 @@ chrome.runtime.onMessage.addListener((m) => {
 `);
 }
 
-async function run({ getWin, browseSes, ext, adblock }) {
+async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
   const out = process.env.LUMEN_SELFTEST;
   const res = {};
   const reports = {};
@@ -96,6 +96,25 @@ async function run({ getWin, browseSes, ext, adblock }) {
       const size = 2 * 1024 * 1024;
       rs.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'accept-ranges': 'bytes' });
       rs.end(Buffer.alloc(size)); return;
+    }
+    if (u.pathname === '/hls/master.m3u8') {
+      rs.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' });
+      rs.end('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n720p.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n360p.m3u8\n'); return;
+    }
+    if (/^\/hls\/\d+p\.m3u8$/.test(u.pathname)) {
+      rs.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' });
+      let pl = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n';
+      for (let i = 0; i < 6; i++) pl += `#EXTINF:10.0,\nseg${i}.ts\n`;
+      rs.end(pl + '#EXT-X-ENDLIST\n'); return;
+    }
+    if (/^\/hls\/seg\d+\.ts$/.test(u.pathname)) { rs.writeHead(200, { 'content-type': 'video/mp2t' }); rs.end(Buffer.alloc(188 * 400, 0x47)); return; }
+    if (u.pathname === '/hls-page') {
+      rs.writeHead(200, { 'content-type': 'text/html' });
+      // wie hls.js: Playlists per fetch, Segmente per fetch, im Player nur blob:
+      rs.end(`<!doctype html><title>Stream-Test</title><h1>Stream</h1><video id="v" controls muted width="480"></video>
+        <script>(async () => { const m = await (await fetch('/hls/master.m3u8')).text(); const v = await (await fetch('/hls/720p.m3u8')).text();
+        await fetch('/hls/seg0.ts'); await fetch('/hls/seg1.ts'); document.title = 'Stream-Test geladen'; })();</script>`);
+      return;
     }
     if (u.pathname === '/video') {
       rs.writeHead(200, { 'content-type': 'text/html' });
@@ -146,6 +165,13 @@ async function run({ getWin, browseSes, ext, adblock }) {
     res.diag = { ok: true, info: diag };
     console.log('[selftest] diag', JSON.stringify(diag));
     const win = await until(() => getWin(), 20000);
+    if (extReady) await extReady;
+    await until(() => startTimes && startTimes.window, 15000);
+    const st = startTimes || {};
+    const rel = (k) => (st[k] ? st[k] - st.process : null);
+    const startup = { appReady: rel('ready'), windowVisible: rel('window'), extensionsLoaded: rel('extensions'), extensions: browseSes.extensions.getAllExtensions().length };
+    console.log('[selftest] startup-ms', JSON.stringify(startup));
+    ok('startup.windowBeforeExtensions', startup.windowVisible !== null, startup);
     await until(() => !win.webContents.isLoading(), 20000);
     await sleep(1500);
     const ui = (js) => win.webContents.executeJavaScript(js);
@@ -313,7 +339,8 @@ async function run({ getWin, browseSes, ext, adblock }) {
     // 8b) Video DownloadHelper: erkennt es ein Video?
     const vdhId = 'lmjnegcaeklhafolokijcfjliaokphfk';
     const vdhLog = [];
-    browseSes.serviceWorkers.on('console-message', (_e, m) => { if (String(m.sourceUrl || '').includes(vdhId)) vdhLog.push(`${m.level} ${String(m.message).slice(0, 200)}`); });
+    browseSes.serviceWorkers.on('console-message', (_e, m) => { if (String(m.sourceUrl || '').includes(vdhId)) vdhLog.push(`${m.level} ${String(m.message).slice(0, 300)}`); });
+    app.on('web-contents-created', (_e, w) => { w.on('console-message', (ev) => { const m = ev.message || ''; const src = ev.sourceId || ''; if (String(src).includes(vdhId) || String(w.getURL()).includes(vdhId)) vdhLog.push(`page ${ev.level} ${String(m).slice(0, 300)}`); }); });
     const vdh = await ext.installFromStore(vdhId).catch((e) => ({ error: String(e && e.message || e) }));
     ok('vdh.install', vdh && vdh.id, vdh && (vdh.error || `${vdh.name} ${vdh.version} MV${vdh.mv}`));
     if (vdh && vdh.id) {
@@ -326,6 +353,10 @@ async function run({ getWin, browseSes, ext, adblock }) {
         walk(e.path);
         console.log('[selftest] vdh manifest', JSON.stringify({ background: m.background, permissions: m.permissions, host: m.host_permissions, minChrome: m.minimum_chrome_version }));
         console.log('[selftest] vdh snippets', JSON.stringify(snippets));
+        const usage = {};
+        const scan = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) scan(p); else if (/\.m?js$/.test(f.name)) { const t = fs.readFileSync(p, 'utf8'); for (const re of [/\.offscreen\.(\w+)/g, /\.sidePanel\.(\w+)/g, /\.declarativeNetRequest\.(\w+)/g, /\.runtime\.(getContexts|connectNative|sendNativeMessage)/g, /\.downloads\.(\w+)/g]) { let m; while ((m = re.exec(t))) { const k = path.relative(e.path, p) + ' ' + m[0]; usage[k] = (usage[k] || 0) + 1; } } } } };
+        scan(e.path);
+        console.log('[selftest] vdh usage', JSON.stringify(usage));
         console.log('[selftest] vdh lifecycle', JSON.stringify(require('./store').data.extState[vdhId] || null));
       } catch (err) { console.log('[selftest] vdh diag error', String(err)); }
       const videoUrl = `http://video.lumen-test.com:${port}/video`;
@@ -337,6 +368,20 @@ async function run({ getWin, browseSes, ext, adblock }) {
         if (!a) return null; const b = a.shadowRoot ? a.shadowRoot.querySelector('.badge') : a.querySelector('.badge');
         return b && b.textContent ? b.textContent : null; })()`), 20000);
       ok('vdh.detectsVideo', !!badge, { badge, log: vdhLog.slice(-15) });
+      const menuOf = (w) => ext.contextItems(w, { x: 1, y: 1, pageURL: w.getURL(), frameURL: '', linkURL: '', srcURL: '', mediaType: 'none', isEditable: false, selectionText: '', editFlags: {}, frame: w.mainFrame });
+      const flat = (items) => items.flatMap((i) => [i.label].concat(i.submenu ? flat(i.submenu.items) : []));
+      const vpage = WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(videoUrl));
+      console.log('[selftest] vdh menu (mp4-Seite)', JSON.stringify(vpage ? flat(menuOf(vpage)) : null));
+      // HLS-Stream wie auf echten Video-Seiten
+      vdhLog.length = 0;
+      const hlsUrl = `http://stream.lumen-test.com:${port}/hls-page`;
+      win.webContents.send('tab:open', { url: hlsUrl, active: true });
+      const hp = await until(() => WC.getAllWebContents().find((w) => w.session === browseSes && w.getURL().startsWith(hlsUrl) && !w.isLoading()), 20000);
+      await sleep(6000);
+      const hmenu = hp ? flat(menuOf(hp)) : [];
+      const hbadge = await ui(`(() => { const l = document.querySelector('#extActions'); const a = [...l.shadowRoot.querySelectorAll('.action')].find((x) => x.id === '${vdhId}'); const b = a && a.querySelector('.badge'); return b ? b.textContent : null; })()`).catch(() => null);
+      ok('vdh.detectsHls', !!hbadge && hmenu.some((x) => /720|stream|m3u8|hls/i.test(x)), { badge: hbadge, menu: hmenu });
+      console.log('[selftest] vdh log (HLS)', JSON.stringify(vdhLog.slice(0, 40)));
       const titles = await ui(`[...document.querySelector('#extActions').shadowRoot.querySelectorAll('.action')].map((x) => (x.id || '') + ':' + (x.title || ''))`).catch(() => null);
       console.log('[selftest] vdh actions', JSON.stringify(titles));
     }

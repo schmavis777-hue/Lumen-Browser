@@ -23,7 +23,7 @@ function writeFixture(dir, port) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
     manifest_version: 3, name: 'Lumen Selftest', version: '1.0',
-    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation', 'downloads', 'webRequest'],
+    permissions: ['tabs', 'storage', 'contextMenus', 'scripting', 'cookies', 'webNavigation', 'downloads', 'webRequest', 'offscreen', 'declarativeNetRequest', 'sidePanel'],
     host_permissions: ['<all_urls>'],
     background: { service_worker: 'bg.js' },
     action: { default_title: 'Selftest', default_popup: 'popup.html' },
@@ -32,6 +32,8 @@ function writeFixture(dir, port) {
   fs.writeFileSync(path.join(dir, 'popup.html'), '<!doctype html><body style="width:200px;height:80px">Popup <script src="popup.js"></script></body>');
   fs.writeFileSync(path.join(dir, 'popup.js'), `fetch('http://127.0.0.1:${port}/report?k=popup&v=1');
 fetch('http://127.0.0.1:${port}/report?k=diagPage&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, keys: Object.keys(chrome) })));`);
+  fs.writeFileSync(path.join(dir, 'offscreen.html'), '<!doctype html><script src="offscreen.js"></script>');
+  fs.writeFileSync(path.join(dir, 'offscreen.js'), `chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m && m.to === 'offscreen') { reply({ pong: true, dom: typeof DOMParser }); } });`);
   fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.lumenCs = '1';`);
   fs.writeFileSync(path.join(dir, 'bg.js'), `
 fetch('http://127.0.0.1:${port}/report?k=diagWorker&v=' + encodeURIComponent(JSON.stringify({ windows: typeof chrome.windows, tabsCreate: typeof chrome.tabs.create, contextMenus: typeof chrome.contextMenus, electron: typeof globalThis.electron, keys: Object.keys(chrome) })));
@@ -61,6 +63,27 @@ chrome.runtime.onMessage.addListener((m) => {
       return r[0].result;
     });
     await t('cookies', async () => (await chrome.cookies.getAll({ url: 'http://127.0.0.1:${port}/' })).length >= 0);
+    await t('offscreen', async () => {
+      await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: [chrome.offscreen.Reason.DOM_PARSER], justification: 'Test' });
+      const has = await chrome.offscreen.hasDocument();
+      const ctx = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+      const pong = await chrome.runtime.sendMessage({ to: 'offscreen', ping: 1 });
+      await chrome.offscreen.closeDocument();
+      return { has, contexts: ctx.length, pong };
+    });
+    await t('dnr', async () => {
+      await chrome.declarativeNetRequest.updateSessionRules({ addRules: [
+        { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Lumen-Test', operation: 'set', value: 'ok' }] }, condition: { urlFilter: '/echo-headers', resourceTypes: ['xmlhttprequest', 'other'] } },
+        { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/blocked-by-rule', resourceTypes: ['xmlhttprequest', 'other'] } }
+      ] });
+      const echo = await (await fetch('http://127.0.0.1:${port}/echo-headers')).json();
+      let blocked = false;
+      try { await fetch('http://127.0.0.1:${port}/blocked-by-rule'); } catch (_) { blocked = true; }
+      const rules = await chrome.declarativeNetRequest.getSessionRules();
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1, 2] });
+      return { header: echo['x-lumen-test'] || null, blocked, rules: rules.length };
+    });
+    await t('sidePanel', async () => { await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }); return (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick === false; });
     await t('downloads', async () => {
       R('dlDiag', { override: typeof chrome.downloads.onChanged._emit, dl: String(chrome.downloads.download).slice(0, 60) });
       const id = await chrome.downloads.download({ url: 'http://127.0.0.1:${port}/file.txt', filename: 'lumen-selftest/test.txt', conflictAction: 'overwrite' });
@@ -91,6 +114,8 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
       reports[u.searchParams.get('k')] = v;
       rs.writeHead(200, { 'access-control-allow-origin': '*' }); rs.end('ok'); return;
     }
+    if (u.pathname === '/echo-headers') { rs.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); rs.end(JSON.stringify(req.headers)); return; }
+    if (u.pathname === '/blocked-by-rule') { rs.writeHead(200, { 'access-control-allow-origin': '*' }); rs.end('nicht blockiert'); return; }
     if (u.pathname === '/file.txt') { rs.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="file.txt"' }); rs.end('Lumen Download-Test'); return; }
     if (u.pathname === '/clip.mp4') {
       const size = 2 * 1024 * 1024;
@@ -304,6 +329,9 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
     ok('api.tabs.create', rep('tabsCreate').ok, rep('tabsCreate'));
     ok('api.scripting', rep('scripting').ok && /Selftest/.test(rep('scripting').v || ''), rep('scripting'));
     ok('api.cookies', rep('cookies').ok, rep('cookies'));
+    ok('api.offscreen', rep('offscreen').ok && rep('offscreen').v.has === true && rep('offscreen').v.contexts === 1 && rep('offscreen').v.pong && rep('offscreen').v.pong.pong === true, rep('offscreen'));
+    ok('api.declarativeNetRequest', rep('dnr').ok && rep('dnr').v.header === 'ok' && rep('dnr').v.blocked === true && rep('dnr').v.rules === 2, rep('dnr'));
+    ok('api.sidePanel', rep('sidePanel').ok && rep('sidePanel').v === true, rep('sidePanel'));
     ok('api.downloads', rep('downloads').ok && rep('downloads').v && rep('downloads').v.done === 'complete' && fs.existsSync(rep('downloads').v.filename || '/nix'), rep('downloads'));
     const createdInUi = await until(() => ui(`[...document.querySelectorAll('.tab')].some((t) => /created/.test(t.textContent))`), 8000);
     ok('tabsCreateShowsInLumen', !!createdInUi);

@@ -410,6 +410,19 @@ async function run({ getWin, browseSes, ext, adblock, startTimes, extReady }) {
       const hbadge = await ui(`(() => { const l = document.querySelector('#extActions'); const a = [...l.shadowRoot.querySelectorAll('.action')].find((x) => x.id === '${vdhId}'); const b = a && a.querySelector('.badge'); return b ? b.textContent : null; })()`).catch(() => null);
       ok('vdh.detectsHls', !!hbadge && hmenu.some((x) => /720|stream|m3u8|hls/i.test(x)), { badge: hbadge, menu: hmenu });
       console.log('[selftest] vdh log (HLS)', JSON.stringify(vdhLog.slice(0, 40)));
+      // Was zeigt das Popup von Video DownloadHelper für diesen Tab?
+      const popupText = async () => {
+        const before = new Set(BrowserWindow.getAllWindows().map((w) => w.id));
+        await ui(`(() => { const l = document.querySelector('#extActions'); const a = [...l.shadowRoot.querySelectorAll('.action')].find((x) => x.id === '${vdhId}'); a && a.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 })); })()`).catch(() => {});
+        const pw = await until(() => BrowserWindow.getAllWindows().find((w) => !before.has(w.id) && w.webContents.getURL().includes(vdhId)), 10000);
+        if (!pw) return null;
+        await sleep(4000);
+        const txt = await pw.webContents.executeJavaScript(`(() => { const out = []; const walk = (n) => { if (!n) return; if (n.nodeType === 3) { const t = n.textContent.trim(); if (t) out.push(t); return; } if (n.shadowRoot) walk(n.shadowRoot); for (const c of n.childNodes) walk(c); }; walk(document.body); return out.join(' | ').slice(0, 1500); })()`).catch((e) => 'Fehler ' + e);
+        try { pw.close(); } catch (_) { /* egal */ }
+        return txt;
+      };
+      console.log('[selftest] vdh popup (HLS)', JSON.stringify(await popupText()));
+      if (vpage) { win.webContents.send('tab:open', { url: videoUrl, active: true }); await sleep(4000); console.log('[selftest] vdh popup (mp4)', JSON.stringify(await popupText())); }
       const titles = await ui(`[...document.querySelector('#extActions').shadowRoot.querySelectorAll('.action')].map((x) => (x.id || '') + ':' + (x.title || ''))`).catch(() => null);
       console.log('[selftest] vdh actions', JSON.stringify(titles));
     }

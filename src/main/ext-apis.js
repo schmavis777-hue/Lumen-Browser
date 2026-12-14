@@ -136,6 +136,7 @@ function onBeforeRequest(d, next) {
   next({});
 }
 function onBeforeSendHeaders(d, next) {
+  if (process.env.LUMEN_SELFTEST && /echo-headers|blocked-by-rule|m3u8|\.ts$/.test(d.url)) console.log('[ext] dnr sieht', d.resourceType, d.webContentsId, d.url);
   let h = null;
   for (const r of allRules()) {
     if (!r.action || r.action.type !== 'modifyHeaders' || !r.action.requestHeaders || !matches(r, d)) continue;

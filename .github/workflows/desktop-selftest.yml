@@ -44,7 +44,7 @@ jobs:
           ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'
         run: |
           set +e
-          timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -v -E "dbus|Fontconfig|libva|viz_main|gpu_init|ERROR:bus" | tail -150
+          timeout 300 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --disable-gpu 2>&1 | grep -v -E "dbus|Fontconfig|libva|viz_main|gpu_init|ERROR:bus" | tail -250
           code=${PIPESTATUS[0]}
           echo "---- Ergebnis ----"
           cat selftest.json || echo "keine Ergebnisdatei"
